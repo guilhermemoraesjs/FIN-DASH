@@ -1,0 +1,323 @@
+import { invoiceMonthFor } from './cards';
+import { addMonths, dayOf, isDate, isMonth, monthOf, monthsBetween, type ISODate, type Month } from './dates';
+import { projectEntry, type Invoice, type Ledger } from './ledger';
+import { formatMoney, splitCents, sumBy, type Cents } from './money';
+import type {
+  Contribution, Entry, EntryFields, Goal, InvoicePayment, Occurrence, Op, PersonId, Revision, Series,
+} from './types';
+
+/** O que o formulário de lançamento entrega. */
+export interface EntryDraft extends EntryFields {
+  date: ISODate;
+  invoiceMonth: Month | null;
+  settled: boolean;
+  settledOn: ISODate | null;
+  repeat: 'none' | 'recurring' | 'installments';
+  intervalMonths: number;
+  /** Último mês da recorrência; null = sem fim. */
+  endMonth: Month | null;
+  installments: number;
+  /** Número da próxima parcela a controlar (1 = compra nova). */
+  firstInstallment: number;
+  /** Se `amount` é o total da compra ou o valor de cada parcela. */
+  amountMode: 'total' | 'each';
+}
+
+export type Scope = 'one' | 'following' | 'all';
+export type Errors = Partial<Record<keyof EntryDraft | 'scope', string>>;
+
+export class ValidationError extends Error {
+  constructor(readonly errors: Errors) {
+    super(Object.values(errors)[0] ?? 'Dados inválidos');
+  }
+}
+
+const MAX_AMOUNT = 100_000_000_00;
+const newId = () => crypto.randomUUID();
+const nowISO = () => new Date().toISOString();
+
+export function validateDraft(draft: EntryDraft, ledger: Ledger): Errors {
+  const errors: Errors = {};
+  const isExpense = draft.kind === 'expense';
+  if (!draft.description.trim()) errors.description = 'Dê um nome ao lançamento.';
+  else if (draft.description.length > 100) errors.description = 'Use até 100 caracteres.';
+  if (!Number.isSafeInteger(draft.amount) || draft.amount <= 0) errors.amount = 'Informe um valor maior que zero.';
+  else if (draft.amount > MAX_AMOUNT) errors.amount = 'Valor alto demais. Confira os números.';
+  if (!isDate(draft.date)) errors.date = 'Informe uma data válida.';
+  if (ledger.category(draft.categoryId)?.kind !== draft.kind) {
+    errors.categoryId = isExpense ? 'Escolha uma categoria.' : 'Escolha uma fonte.';
+  }
+  if (isExpense) {
+    if (!draft.nature) errors.nature = 'Escolha o tipo da despesa.';
+    if (!draft.method) errors.method = 'Escolha a forma de pagamento.';
+    if (draft.method === 'credit') {
+      if (!ledger.card(draft.cardId)) errors.cardId = 'Escolha o cartão usado.';
+      if (!errors.date && draft.invoiceMonth) {
+        const distance = isMonth(draft.invoiceMonth)
+          ? monthsBetween(monthOf(draft.date), draft.invoiceMonth) : NaN;
+        if (!(distance >= 0 && distance <= 3)) errors.invoiceMonth = 'Essa fatura não combina com a data da compra.';
+      }
+    }
+  }
+  if (draft.settled && draft.method !== 'credit') {
+    if (!isDate(draft.settledOn)) errors.settledOn = 'Informe quando aconteceu.';
+    else if (draft.settledOn > ledger.today) errors.settledOn = 'Essa data ainda não chegou.';
+  }
+  if (draft.repeat === 'recurring') {
+    if (![1, 2, 3, 6, 12].includes(draft.intervalMonths)) errors.intervalMonths = 'Escolha a frequência.';
+    if (draft.endMonth !== null && !errors.date &&
+      (!isMonth(draft.endMonth) || draft.endMonth < monthOf(draft.date))) {
+      errors.endMonth = 'O fim precisa ser depois do início.';
+    }
+  }
+  if (draft.repeat === 'installments') {
+    const { installments: n, firstInstallment: first } = draft;
+    if (!Number.isInteger(n) || n < 2 || n > 480) errors.installments = 'Use de 2 a 480 parcelas.';
+    else if (!Number.isInteger(first) || first < 1 || first > n) {
+      errors.firstInstallment = `Use um número de 1 a ${n}.`;
+    } else if (!errors.amount && draft.amountMode === 'total' && draft.amount < n) {
+      errors.amount = 'Valor baixo demais para dividir.';
+    }
+  }
+  return errors;
+}
+
+function assertValid(draft: EntryDraft, ledger: Ledger) {
+  const errors = validateDraft(draft, ledger);
+  if (Object.keys(errors).length) throw new ValidationError(errors);
+}
+
+/** Garante coerência entre tipo, forma de pagamento, conta e cartão. */
+function fieldsOf(draft: EntryDraft): EntryFields {
+  const isExpense = draft.kind === 'expense';
+  const onCard = isExpense && draft.method === 'credit';
+  return {
+    kind: draft.kind,
+    description: draft.description.trim(),
+    amount: draft.amount,
+    person: draft.person,
+    categoryId: draft.categoryId,
+    notes: draft.notes.trim(),
+    tag: draft.tag.trim(),
+    nature: isExpense ? draft.nature : null,
+    method: isExpense ? draft.method : null,
+    accountId: onCard ? null : draft.accountId,
+    cardId: onCard ? draft.cardId : null,
+  };
+}
+
+function invoiceOf(draft: EntryDraft, ledger: Ledger): Month | null {
+  const card = draft.method === 'credit' ? ledger.card(draft.cardId) : undefined;
+  return card ? draft.invoiceMonth ?? invoiceMonthFor(draft.date, card) : null;
+}
+
+function statusOf(draft: EntryDraft): Pick<Entry, 'settled' | 'settledOn'> {
+  const settled = draft.settled && draft.method !== 'credit';
+  return { settled, settledOn: settled ? draft.settledOn : null };
+}
+
+const setEntry = (doc: Entry): Op => ({ type: 'set', collection: 'entries', doc });
+const setSeries = (doc: Series): Op => ({ type: 'set', collection: 'series', doc });
+const removeEntry = (id: string): Op => ({ type: 'delete', collection: 'entries', id });
+
+export function createEntry(draft: EntryDraft, ledger: Ledger): Op[] {
+  assertValid(draft, ledger);
+  const fields = fieldsOf(draft);
+  const invoiceMonth = invoiceOf(draft, ledger);
+  if (draft.repeat === 'none') {
+    return [setEntry({
+      ...fields, ...statusOf(draft), id: newId(), date: draft.date, invoiceMonth,
+      seriesId: null, index: null, skipped: false, createdAt: nowISO(),
+    })];
+  }
+  const parcelled = draft.repeat === 'installments';
+  const firstIndex = parcelled ? draft.firstInstallment - 1 : 0;
+  const interval = parcelled ? 1 : draft.intervalMonths;
+  const split = parcelled && draft.amountMode === 'total'
+    ? splitCents(draft.amount, draft.installments)
+    : { base: draft.amount, remainder: 0 };
+  const series: Series = {
+    id: newId(),
+    kind: draft.kind,
+    mode: parcelled ? 'installments' : 'recurring',
+    startMonth: addMonths(monthOf(draft.date), -firstIndex * interval),
+    intervalMonths: interval,
+    firstIndex,
+    endIndex: parcelled
+      ? draft.installments
+      : draft.endMonth === null
+        ? null
+        : Math.floor(monthsBetween(monthOf(draft.date), draft.endMonth) / interval) + 1,
+    installments: parcelled ? draft.installments : null,
+    revisions: [{
+      ...fields, amount: split.base, remainder: split.remainder,
+      from: firstIndex, day: dayOf(draft.date), invoiceMonth,
+    }],
+    createdAt: nowISO(),
+  };
+  const ops: Op[] = [setSeries(series)];
+  const status = statusOf(draft);
+  if (status.settled) ops.push(setEntry({ ...projectEntry(series, firstIndex), ...status }));
+  return ops;
+}
+
+/** Documento gravável de uma ocorrência, sem os campos calculados para a tela. */
+export function toEntry(item: Occurrence): Entry {
+  const { month: _m, dueDate: _d, recurring: _r, installment: _i, stored: _s, ...entry } = item;
+  return entry.cardId ? { ...entry, settled: false, settledOn: null } : entry;
+}
+
+const storedFrom = (ledger: Ledger, seriesId: string, index: number) =>
+  ledger.db.entries.filter((e) => e.seriesId === seriesId && e.index !== null && e.index >= index);
+
+export function updateEntry(item: Occurrence, draft: EntryDraft, scope: Scope, ledger: Ledger): Op[] {
+  assertValid({ ...draft, repeat: item.seriesId ? 'none' : draft.repeat }, ledger);
+  const series = ledger.series(item.seriesId);
+
+  if (!series || item.index === null) {
+    if (draft.repeat !== 'none') return [removeEntry(item.id), ...createEntry(draft, ledger)];
+    return [setEntry({
+      ...toEntry(item), ...fieldsOf(draft), ...statusOf(draft),
+      date: draft.date, invoiceMonth: invoiceOf(draft, ledger),
+    })];
+  }
+
+  if (scope === 'one') {
+    return [setEntry({
+      ...toEntry(item), ...fieldsOf(draft), ...statusOf(draft),
+      date: draft.date, invoiceMonth: invoiceOf(draft, ledger),
+    })];
+  }
+
+  const index = item.index;
+  const expected = addMonths(series.startMonth, index * series.intervalMonths);
+  if (monthOf(draft.date) !== expected) {
+    throw new ValidationError({
+      date: 'Para mudar os próximos, altere só o dia. Trocar o mês vale apenas para este lançamento.',
+    });
+  }
+  // Valor intocado preserva a distribuição dos centavos entre as parcelas.
+  const current = projectEntry(series, index);
+  const previous = series.revisions.filter((r) => r.from <= index).at(-1)!;
+  const sameAmount = draft.amount === current.amount;
+  const revision: Revision = {
+    ...fieldsOf(draft),
+    amount: sameAmount ? previous.amount : draft.amount,
+    remainder: sameAmount ? previous.remainder : 0,
+    from: index,
+    day: dayOf(draft.date),
+    invoiceMonth: invoiceOf(draft, ledger),
+  };
+  const updated: Series = {
+    ...series,
+    revisions: [...series.revisions.filter((r) => r.from < index), revision],
+  };
+  const ops: Op[] = [setSeries(updated)];
+  // Pagos e removidos ficam como estão; edições ainda pendentes seguem a nova regra.
+  for (const entry of storedFrom(ledger, series.id, index)) {
+    if (entry.index === index || (!entry.settled && !entry.skipped)) ops.push(removeEntry(entry.id));
+  }
+  const status = statusOf(draft);
+  if (status.settled) {
+    const stored = { ...projectEntry(updated, index), ...status };
+    return [...ops.filter((op) => !(op.type === 'delete' && op.id === stored.id)), setEntry(stored)];
+  }
+  return ops;
+}
+
+export function deleteEntry(item: Occurrence, scope: Scope, ledger: Ledger): Op[] {
+  const series = ledger.series(item.seriesId);
+  if (!series || item.index === null) return [removeEntry(item.id)];
+  const index = item.index;
+  if (scope === 'one') {
+    return [setEntry({ ...toEntry(item), settled: false, settledOn: null, skipped: true })];
+  }
+  const following = storedFrom(ledger, series.id, index);
+  // Pagamentos posteriores já registrados só somem quando se apaga a repetição inteira.
+  const kept = following.filter((e) => e.index !== index && e.settled);
+  if (scope === 'all' || (index <= series.firstIndex && kept.length === 0)) {
+    return [
+      { type: 'delete', collection: 'series', id: series.id },
+      ...storedFrom(ledger, series.id, 0).map((e) => removeEntry(e.id)),
+    ];
+  }
+  const revisions = series.revisions.filter((r) => r.from < index);
+  return [
+    setSeries({ ...series, endIndex: index, revisions: revisions.length ? revisions : series.revisions }),
+    ...following.filter((e) => !kept.includes(e)).map((e) => removeEntry(e.id)),
+  ];
+}
+
+/** Marca como pago/recebido ou desfaz. Compras no cartão só mudam pela fatura. */
+export function setSettled(item: Occurrence, settled: boolean, date: ISODate): Op[] {
+  if (item.cardId) throw new Error('Compras no cartão são quitadas pelo pagamento da fatura.');
+  return [setEntry({ ...toEntry(item), settled, settledOn: settled ? date : null })];
+}
+
+export function payInvoice(
+  invoice: Invoice, amount: Cents, date: ISODate, accountId: string | null, today: ISODate,
+): Op[] {
+  if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error('Informe um valor maior que zero.');
+  if (amount > invoice.pending) {
+    throw new Error(`O valor passa do que falta pagar (${formatMoney(invoice.pending)}).`);
+  }
+  if (!isDate(date)) throw new Error('Informe uma data válida.');
+  if (date > today) throw new Error('A data do pagamento ainda não chegou.');
+  // Id previsível: se os dois registrarem o mesmo pagamento ao mesmo tempo, fica um só.
+  const used = new Set(invoice.payments.map((p) => p.id));
+  let n = 1;
+  while (used.has(`${invoice.card.id}_${invoice.month}_${n}`)) n++;
+  const doc: InvoicePayment = {
+    id: `${invoice.card.id}_${invoice.month}_${n}`,
+    cardId: invoice.card.id, invoiceMonth: invoice.month, amount, date, accountId,
+  };
+  return [{ type: 'set', collection: 'payments', doc }];
+}
+
+export function contribute(
+  goal: Goal,
+  input: { amount: Cents; date: ISODate; month: Month | null; person: PersonId },
+  ledger: Ledger,
+): Op[] {
+  const { amount, date, month, person } = input;
+  if (!Number.isSafeInteger(amount) || amount === 0) throw new Error('Informe um valor maior que zero.');
+  if (!isDate(date)) throw new Error('Informe uma data válida.');
+  if (amount < 0 && -amount > ledger.goalBalance(goal)) {
+    throw new Error(`Só há ${formatMoney(ledger.goalBalance(goal))} guardados nesta meta.`);
+  }
+  if (amount > 0 && month) {
+    const { available } = ledger.summary(month);
+    if (amount > available) {
+      throw new Error(`O excedente livre do mês é ${formatMoney(Math.max(0, available))}.`);
+    }
+  }
+  const doc: Contribution = { id: newId(), goalId: goal.id, amount, date, month: amount > 0 ? month : null, person };
+  return [{ type: 'set', collection: 'contributions', doc }];
+}
+
+export function deleteContribution(contribution: Contribution, goal: Goal, ledger: Ledger): Op[] {
+  if (ledger.goalBalance(goal) - contribution.amount < 0) {
+    throw new Error('Esse valor já foi retirado da meta. Apague a retirada primeiro.');
+  }
+  return [{ type: 'delete', collection: 'contributions', id: contribution.id }];
+}
+
+export function deleteGoal(goal: Goal, ledger: Ledger): Op[] {
+  return [
+    { type: 'delete', collection: 'goals', id: goal.id },
+    ...ledger.db.contributions
+      .filter((c) => c.goalId === goal.id)
+      .map((c): Op => ({ type: 'delete', collection: 'contributions', id: c.id })),
+  ];
+}
+
+/** Rascunho preenchido a partir de um lançamento existente. */
+export const draftFrom = (item: Occurrence): EntryDraft => ({
+  ...toEntry(item),
+  repeat: 'none', intervalMonths: 1, endMonth: null,
+  installments: 2, firstInstallment: 1, amountMode: 'total',
+});
+
+/** Valor total de um parcelamento, incluindo parcelas anteriores ao controle. */
+export const installmentTotal = (series: Series): Cents =>
+  sumBy(Array.from({ length: series.installments ?? 0 }, (_, i) => i), (i) => projectEntry(series, i).amount);

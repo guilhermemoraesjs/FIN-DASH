@@ -1,0 +1,145 @@
+import { Download, Upload } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { useApp } from '../app/state';
+import { applyTheme, readTheme, type Theme } from '../app/theme';
+import { exportBackup, exportCsv, parseBackup, restoreOps } from '../domain/backup';
+import { addMonths, monthRange, monthsBetween, today as currentDay } from '../domain/dates';
+import { personName, type Category, type Database, type EntryKind } from '../domain/types';
+import { CATEGORY_ICONS, CategoryIcon } from '../ui/icons';
+import { cx, Field, PageHeader, Segmented, Sheet, Switch } from '../ui/kit';
+
+function download(name: string, content: string, type: string) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([content], { type }));
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+const SYNC_TEXT = {
+  synced: 'Tudo salvo na nuvem',
+  saving: 'Salvando alterações',
+  offline: 'Sem conexão. As alterações serão enviadas quando a internet voltar.',
+};
+
+export function Settings() {
+  const { ledger, me, sync, today, run, notify, logout } = useApp();
+  const [theme, setTheme] = useState<Theme>(readTheme);
+  const [kind, setKind] = useState<EntryKind>('expense');
+  const [editing, setEditing] = useState<Category | 'new' | null>(null);
+  const [restoring, setRestoring] = useState<Database | null>(null);
+  const file = useRef<HTMLInputElement>(null);
+  const categories = ledger.categories.filter((c) => c.kind === kind);
+  const count = restoring ? Object.values(restoring).reduce((t, list) => t + list.length, 0) : 0;
+
+  const csv = () => {
+    const first = ledger.firstMonth();
+    const last = addMonths(today.slice(0, 7), 12);
+    download(`fin-dash-${currentDay()}.csv`, exportCsv(ledger, monthRange(first, monthsBetween(first, last) + 1)), 'text/csv;charset=utf-8');
+  };
+
+  return (
+    <>
+      <PageHeader title="Configurações" />
+      <div className="columns">
+        <div className="stack">
+          <section className="panel">
+            <div className="panel-head"><h2>Categorias e fontes</h2><button className="link small" onClick={() => setEditing('new')}>Adicionar</button></div>
+            <Segmented<EntryKind> label="Tipo" value={kind} onChange={setKind} options={[{ value: 'expense', label: 'Despesas' }, { value: 'income', label: 'Entradas' }]} />
+            <ul className="rows">
+              {categories.map((c) => (
+                <li key={c.id} className={cx('row', !c.active && 'settled')}>
+                  <button className="row-main" onClick={() => setEditing(c)}>
+                    <CategoryIcon name={c.icon} />
+                    <span className="row-text"><strong>{c.name}</strong></span>
+                    <span className="muted">{!c.active ? 'Oculta' : c.adjustable ? 'Ajustável' : ''}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
+        <div className="stack">
+          <section className="panel">
+            <div className="panel-head"><h2>Aparência</h2></div>
+            <Segmented<Theme> label="Aparência" value={theme} onChange={(t) => { setTheme(t); applyTheme(t); }}
+              options={[{ value: 'auto', label: 'Automática' }, { value: 'light', label: 'Clara' }, { value: 'dark', label: 'Escura' }]} />
+          </section>
+          <section className="panel">
+            <div className="panel-head"><h2>Dados</h2></div>
+            <p className="caption">{SYNC_TEXT[sync]}</p>
+            <div className="button-list">
+              <button className="btn" onClick={() => download(`fin-dash-backup-${currentDay()}.json`, exportBackup(ledger.db), 'application/json')}><Download size={16} />Baixar backup</button>
+              <button className="btn" onClick={() => file.current!.click()}><Upload size={16} />Restaurar backup</button>
+              <button className="btn" onClick={csv}><Download size={16} />Exportar lançamentos (CSV)</button>
+            </div>
+            <input ref={file} type="file" accept="application/json,.json" hidden aria-label="Arquivo de backup" onChange={async (e) => {
+              const chosen = e.target.files?.[0];
+              e.target.value = '';
+              if (!chosen) return;
+              try {
+                setRestoring(parseBackup(await chosen.text()));
+              } catch (error) {
+                notify((error as Error).message, 'error');
+              }
+            }} />
+          </section>
+          <section className="panel">
+            <div className="panel-head"><h2>Acesso</h2></div>
+            <p>Você está usando como <strong>{personName(me)}</strong>.</p>
+            <p className="caption">Novos lançamentos já vêm com você como responsável.</p>
+            {logout && <button className="btn" onClick={logout}>Sair</button>}
+          </section>
+        </div>
+      </div>
+      {editing && <CategoryForm category={editing === 'new' ? null : editing} kind={kind} onClose={() => setEditing(null)} />}
+      {restoring && (
+        <Sheet title="Restaurar backup?" onClose={() => setRestoring(null)}
+          footer={<button className="btn primary grow" onClick={() => { if (run(() => restoreOps(restoring), 'Backup restaurado')) setRestoring(null); }}>Restaurar {count} registros</button>}>
+          <p>Os registros do arquivo substituem os iguais que estão no app. O que só existe no app continua onde está.</p>
+        </Sheet>
+      )}
+    </>
+  );
+}
+
+function CategoryForm({ category, kind, onClose }: { category: Category | null; kind: EntryKind; onClose(): void }) {
+  const { ledger, run } = useApp();
+  const [form, setForm] = useState<Category>(category ?? { id: crypto.randomUUID(), kind, name: '', icon: 'dots', adjustable: false, active: true });
+  const [tried, setTried] = useState(false);
+  const set = (patch: Partial<Category>) => setForm({ ...form, ...patch });
+  const name = form.name.trim();
+  const repeated = ledger.categories.some((c) => c.id !== form.id && c.kind === form.kind && c.name.toLowerCase() === name.toLowerCase());
+  const error = !name ? 'Dê um nome.' : repeated ? 'Já existe uma com esse nome.' : undefined;
+  const custom = category && !/^(exp|inc)-/.test(category.id);
+  return (
+    <Sheet title={category ? 'Editar' : form.kind === 'expense' ? 'Nova categoria' : 'Nova fonte'} onClose={onClose}
+      onSubmit={() => {
+        setTried(true);
+        if (!error && run(() => [{ type: 'set', collection: 'categories', doc: { ...form, name } }], 'Categoria salva')) onClose();
+      }}
+      footer={<>
+        {custom && ledger.references('categoryId', category.id) === 0 && <button type="button" className="btn text danger" onClick={() => {
+          if (run(() => [{ type: 'delete', collection: 'categories', id: category.id }], 'Categoria apagada')) onClose();
+        }}>Apagar</button>}
+        <button className="btn primary grow">Salvar</button>
+      </>}>
+      <Field label="Nome" error={tried ? error : undefined}><input value={form.name} maxLength={40} onChange={(e) => set({ name: e.target.value })} /></Field>
+      <div className="field">
+        <span className="field-label">Ícone</span>
+        <div className="icon-grid" role="radiogroup" aria-label="Ícone">
+          {Object.keys(CATEGORY_ICONS).map((id) => (
+            <button type="button" key={id} role="radio" aria-checked={form.icon === id} aria-label={id} onClick={() => set({ icon: id })}><CategoryIcon name={id} /></button>
+          ))}
+        </div>
+      </div>
+      {form.kind === 'expense' && (
+        <>
+          <Switch label="Dá para reduzir" checked={form.adjustable} onChange={(adjustable) => set({ adjustable })} />
+          <p className="field-hint">Categorias assim entram nas sugestões de ajuste do Planejamento.</p>
+        </>
+      )}
+      {category && <Switch label="Mostrar ao cadastrar" checked={form.active} onChange={(active) => set({ active })} />}
+    </Sheet>
+  );
+}

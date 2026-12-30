@@ -1,0 +1,43 @@
+import { Repeat } from 'lucide-react';
+import { useApp } from '../app/state';
+import { setSettled } from '../domain/commands';
+import { dayLabel } from '../domain/dates';
+import type { Occurrence } from '../domain/types';
+import { CategoryIcon } from './icons';
+import { CheckButton, cx, Money, PersonBadge } from './kit';
+
+/** Linha de lançamento. Compras no cartão não têm "pagar": quem paga é a fatura. */
+export function EntryRow({ item, showCheck = true }: { item: Occurrence; showCheck?: boolean }) {
+  const { ledger, today, run, openEditor } = useApp();
+  const category = ledger.category(item.categoryId);
+  const income = item.kind === 'income';
+  const late = !item.settled && item.dueDate < today && !item.cardId;
+  const done = income ? 'recebido' : 'pago';
+  return (
+    <li className={cx('row', item.settled && !item.cardId && 'settled')}>
+      {showCheck && !item.cardId && (
+        <CheckButton
+          checked={item.settled}
+          label={item.settled ? `Desmarcar ${item.description} como ${done}` : `Marcar ${item.description} como ${done}`}
+          onClick={() => run(
+            () => setSettled(item, !item.settled, today),
+            item.settled ? 'Voltou para pendente' : income ? 'Marcada como recebida' : 'Marcada como paga')}
+        />
+      )}
+      <button className="row-main" onClick={() => openEditor({ mode: 'edit', item })}>
+        <CategoryIcon name={category?.icon} />
+        <span className="row-text">
+          <strong>{item.description}</strong>
+          <span>
+            <em className={cx(late && 'late')}>{late ? `Atrasado, ${dayLabel(item.date)}` : dayLabel(item.date)}</em>
+            <PersonBadge id={item.person} />
+            {item.installment && <em>{item.installment.number} de {item.installment.total}</em>}
+            {item.recurring && <Repeat size={12} aria-label="Recorrente" />}
+            {item.tag && <em className="tag">{item.tag}</em>}
+          </span>
+        </span>
+        <Money value={item.amount} className="row-amount" />
+      </button>
+    </li>
+  );
+}

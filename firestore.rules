@@ -1,0 +1,80 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // A lista de quem pode entrar fica em members/{email}, editada só pelo console do Firebase.
+    function isMember() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && exists(/databases/$(database)/documents/members/$(request.auth.token.email));
+    }
+
+    function money(value) {
+      return value is int && value > 0 && value <= 10000000000;
+    }
+    function month(value) {
+      return value is string && value.matches('^[0-9]{4}-(0[1-9]|1[0-2])$');
+    }
+    function date(value) {
+      return value is string && value.matches('^[0-9]{4}-(0[1-9]|1[0-2])-[0-3][0-9]$');
+    }
+
+    function validEntry(d) {
+      return money(d.amount)
+        && date(d.date)
+        && d.kind in ['income', 'expense']
+        && d.person in ['gui', 'tati']
+        && d.settled is bool
+        && d.skipped is bool
+        && (d.settled == false || date(d.settledOn))
+        // Compra no cartão nunca é paga sozinha e sempre pertence a uma fatura.
+        && (d.cardId == null || (d.kind == 'expense' && d.settled == false && month(d.invoiceMonth)));
+    }
+    function validSeries(d) {
+      return month(d.startMonth)
+        && d.kind in ['income', 'expense']
+        && d.mode in ['recurring', 'installments']
+        && d.intervalMonths in [1, 2, 3, 6, 12]
+        && d.revisions is list && d.revisions.size() > 0;
+    }
+    function validPayment(d) {
+      return money(d.amount) && month(d.invoiceMonth) && date(d.date) && d.cardId is string;
+    }
+    function validCard(d) {
+      return money(d.limit)
+        && d.closingDay is int && d.closingDay >= 1 && d.closingDay <= 31
+        && d.dueDay is int && d.dueDay >= 1 && d.dueDay <= 31;
+    }
+    function validGoal(d) {
+      return money(d.target) && d.initial is int && d.initial >= 0;
+    }
+    function validContribution(d) {
+      return d.amount is int && d.amount != 0 && date(d.date) && d.goalId is string;
+    }
+
+    match /members/{email} {
+      allow get: if request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == email;
+      allow list, write: if false;
+    }
+
+    match /households/gui-tati/{collection}/{id} {
+      allow read, delete: if isMember();
+      allow create, update: if isMember()
+        && request.resource.data.id == id
+        && (
+          (collection == 'entries' && validEntry(request.resource.data)) ||
+          (collection == 'series' && validSeries(request.resource.data)) ||
+          (collection == 'payments' && validPayment(request.resource.data)) ||
+          (collection == 'cards' && validCard(request.resource.data)) ||
+          (collection == 'goals' && validGoal(request.resource.data)) ||
+          (collection == 'contributions' && validContribution(request.resource.data)) ||
+          collection in ['accounts', 'categories']
+        );
+    }
+
+    // Todo o resto, inclusive o documento da versão antiga (findash), fica fechado.
+  }
+}
