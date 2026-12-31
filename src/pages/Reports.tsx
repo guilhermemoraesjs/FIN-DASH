@@ -27,7 +27,7 @@ export function Reports() {
   const { ledger, month, setMonth, today } = useApp();
   const [span, setSpan] = useState<'3' | '6' | '12'>('6');
   const report = useMemo(() => buildReport(ledger, month, Number(span)), [ledger, month, span]);
-  const { rows, people } = report;
+  const { rows, people, drive } = report;
   const chart = (pick: (r: MonthRow) => Record<string, number>) =>
     rows.map((r) => ({ label: monthShort(r.month), title: monthLabel(r.month), values: pick(r) }));
   const balance = report.income - report.expense;
@@ -109,6 +109,23 @@ export function Reports() {
             {report.cards.length > 1 && <RankBars format={formatMoney} rows={report.cards.map((c) => ({ id: c.id, label: c.name, value: c.amount }))} />}
           </section>
 
+          {drive.gross + drive.uberFuel + drive.fuel > 0 && (
+            <section className="panel">
+              <div className="panel-head"><h2>Uber e gasolina</h2></div>
+              <Columns title="Ganho bruto do Uber e abastecimentos por mês" rows={chart((r) => ({ u: r.drive.gross, f: r.drive.fuel }))}
+                series={[{ key: 'u', label: 'Uber, bruto', color: 'var(--c-in)' }, { key: 'f', label: 'Abastecimentos', color: 'var(--c-out)' }]} {...money} height={170} />
+              <dl className="facts">
+                <div><dt>Uber, bruto</dt><dd><Money value={drive.gross} /></dd></div>
+                <div><dt>Gasolina usada no Uber</dt><dd><Money value={drive.uberFuel} /></dd></div>
+                <div className="total"><dt>Uber, líquido estimado</dt><dd><Money value={drive.gross - drive.uberFuel} /></dd></div>
+                <div><dt>Total abastecido</dt><dd><Money value={drive.fuel} /></dd></div>
+              </dl>
+              <p className="caption">
+                Nada aqui soma de novo: o bruto já está nas entradas e os abastecimentos, nas despesas.
+                {drive.onCard && ' Este painel usa a data do abastecimento; no cartão, a despesa pesa no mês da fatura.'}
+              </p>
+            </section>
+          )}
           {report.sources.length > 0 && (
             <section className="panel">
               <div className="panel-head"><h2>Entradas por fonte</h2></div>

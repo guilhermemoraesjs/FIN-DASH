@@ -26,7 +26,10 @@ Não coloque os e-mails no repositório: ele é público.
 - **Metas**: guardar dinheiro não é despesa; reduz o excedente livre do mês.
 - **Essencial ou Outras** (`need`) não depende da categoria. Despesa antiga, sem escolha gravada, usa a sugestão da categoria e só muda no banco se alguém a editar.
 - **Renda extra** (`extra.ts`): necessidade = despesas previstas − receitas previsíveis. Vale a maior entre a necessidade e a meta voluntária. Uber, plantões e as fontes marcadas como renda extra não são previsíveis: diminuem o que falta, não a necessidade.
-- **Ganhos** de Uber e plantão são entradas comuns, lidas pelas duas telas, e por isso contam uma vez só. No Uber, `amount` é o valor líquido e `costs` guarda os custos.
+- **Ganhos** de Uber e plantão são entradas comuns, lidas pelas duas telas, e por isso contam uma vez só.
+- **Uber** (`extra.ts`): `amount` é o valor bruto, que vale em Entradas e na meta de renda extra. `fuel` é a gasolina daquele dia, só informativa: serve para o líquido e as médias e nunca muda o saldo. Registros antigos com `costs` guardam o líquido em `amount` e continuam como estavam.
+- **Gasolina** (`fuel.ts`): cada abastecimento é uma despesa da categoria `exp-gasolina`, criada no primeiro deles, com `liters` em mililitros. É o único registro que tira dinheiro. A aba usa a data do abastecimento; no cartão, a despesa pesa no mês da fatura, como as outras compras.
+- **Uber e abastecimentos** são sempre do Gui, mesmo quando a Tati registra.
 - **Metas do mês** ficam em `plans`, um documento por mês, e não passam para o seguinte. Só o valor padrão do plantão continua até ser trocado.
 - **Hoje** (`today.ts`) só lê o `Ledger`, sempre no mês atual. As contas vêm de `bills`, onde a compra no cartão existe apenas dentro da fatura. Atrasadas de meses anteriores aparecem na agenda e ficam fora da conta do mês.
 - **Disponível após compromissos** = recebido − pago − guardado em metas (menos o retirado no mês) − a pagar no mês. Não é saldo de banco.
@@ -63,7 +66,7 @@ Restaurar confere o arquivo inteiro antes de gravar e mostra o que vai mudar. Re
 
 ## Publicar regras novas
 
-Regras primeiro, site depois. As regras atuais aceitam tudo o que a versão anterior grava. Enquanto elas não forem publicadas, o app funciona sem o que depende delas (classificação gravada, custos, plantões e metas de renda extra) e avisa em Planejamento › Renda extra. Depois de publicar, recarregue o app.
+Regras primeiro, site depois. As regras atuais aceitam tudo o que a versão anterior grava. Enquanto elas não forem publicadas, o app funciona sem o que depende delas (classificação gravada, plantões e metas de renda extra) e avisa em Planejamento › Renda extra. A gasolina do dia de Uber e os litros do abastecimento não têm esse modo: sem as regras novas, o servidor recusa o registro que os traz, e o app avisa. Depois de publicar, recarregue o app.
 
 ## Código
 

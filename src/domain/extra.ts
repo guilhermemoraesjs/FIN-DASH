@@ -1,4 +1,4 @@
-import { dateIn, daysInMonth, monthOf, type Month } from './dates';
+import { dateIn, daysInMonth, monthOf, type ISODate, type Month } from './dates';
 import type { Ledger } from './ledger';
 import { sumBy, type Cents } from './money';
 import { emptyPlan, FIRST_SHIFT_VALUE, isExtra, SHIFT, UBER } from './seed';
@@ -7,22 +7,18 @@ import type { MonthPlan, Occurrence } from './types';
 interface Activity {
   items: Occurrence[];
   target: Cents;
-  /** Líquido que já entrou. */
+  /** O que já entrou. No Uber, o valor bruto. */
   received: Cents;
   missing: Cents;
 }
 
-export interface UberMonth extends Activity {
-  /** Dos ganhos já recebidos: antes e depois dos custos. */
-  gross: Cents;
-  costs: Cents;
+export interface UberMonth extends Activity, UberTotals {
   daysPlanned: number;
   daysWorked: number;
   /** Planejados que ainda não foram trabalhados. */
   daysLeft: number;
   /** Dias que o calendário ainda permite. */
   calendarLeft: number;
-  average: Cents | null;
   /** Quanto ganhar em cada dia restante; null quando não há dia ou nada falta. */
   daily: Cents | null;
 }
@@ -109,7 +105,7 @@ export function extraIncome(ledger: Ledger, month: Month): ExtraMonth {
 
   const value = shiftValue(ledger, month);
   const targets = targetsOf(plan, target, value);
-  const uber = uberMonth(ledger, month, extra, targets.uber, plan.uberDays);
+  const uber = uberMonth(ledger, month, targets.uber, plan.uberDays);
   const shifts = shiftMonth(ledger, extra, targets.shifts, plan.shiftCount, value);
   return {
     plan, essential: essential.planned, other: other.planned, expenses, predictable,
@@ -128,19 +124,39 @@ function activity(items: Occurrence[], target: Cents): Activity {
   return { items, target, received, missing: Math.max(0, target - received) };
 }
 
-function uberMonth(ledger: Ledger, month: Month, extra: Occurrence[], target: Cents, daysPlanned: number): UberMonth {
-  const base = activity(extra.filter((o) => o.categoryId === UBER), target);
-  const earned = base.items.filter((o) => o.settled);
-  const costs = sumBy(earned, (o) => o.costs ?? 0);
+export interface UberTotals {
+  items: Occurrence[];
+  /** Dos ganhos já recebidos. A gasolina só serve para o líquido: quem é despesa é o abastecimento. */
+  gross: Cents;
+  costs: Cents;
+  net: Cents;
+  worked: Set<ISODate>;
+  /** Por dia trabalhado, antes e depois da gasolina. */
+  average: Cents | null;
+  netAverage: Cents | null;
+}
+
+export function uberTotals(ledger: Ledger, month: Month): UberTotals {
+  const items = ledger.incomes(month).filter((o) => o.categoryId === UBER);
+  const earned = items.filter((o) => o.settled);
+  // Nos registros antigos com `costs`, o valor gravado já é o líquido.
+  const gross = sumBy(earned, (o) => o.amount + (o.costs ?? 0));
+  const costs = sumBy(earned, (o) => (o.costs ?? 0) + (o.fuel ?? 0));
   const worked = new Set(earned.map((o) => o.date));
+  const perDay = (value: Cents) => (worked.size ? Math.round(value / worked.size) : null);
+  return { items, gross, costs, net: gross - costs, worked, average: perDay(gross), netAverage: perDay(gross - costs) };
+}
+
+function uberMonth(ledger: Ledger, month: Month, target: Cents, daysPlanned: number): UberMonth {
+  const totals = uberTotals(ledger, month);
+  const { worked } = totals;
+  const base = activity(totals.items, target);
   const { today } = ledger;
   const calendar = Array.from({ length: daysInMonth(month) }, (_, i) => dateIn(month, i + 1));
   const calendarLeft = monthOf(today) > month ? 0 : calendar.filter((d) => d >= today && !worked.has(d)).length;
   const daysLeft = Math.max(0, daysPlanned - worked.size);
   return {
-    ...base, costs, gross: base.received + costs,
-    daysPlanned, daysWorked: worked.size, daysLeft, calendarLeft,
-    average: worked.size ? Math.round(base.received / worked.size) : null,
+    ...totals, ...base, daysPlanned, daysWorked: worked.size, daysLeft, calendarLeft,
     daily: base.missing && daysLeft && calendarLeft ? Math.ceil(base.missing / daysLeft) : null,
   };
 }

@@ -82,11 +82,14 @@ service cloud.firestore {
     }
     function validEntry(d, id) {
       return d.keys().hasOnly(['id', 'kind', 'description', 'amount', 'person', 'categoryId', 'notes', 'tag', 'nature', 'need', 'method',
-          'accountId', 'cardId', 'date', 'invoiceMonth', 'settled', 'settledOn', 'seriesId', 'index', 'skipped', 'costs', 'createdAt'])
+          'accountId', 'cardId', 'date', 'invoiceMonth', 'settled', 'settledOn', 'seriesId', 'index', 'skipped', 'costs', 'fuel', 'liters', 'createdAt'])
         && validFields(d)
         && date(d.date)
         && d.settled is bool && d.skipped is bool
         && (!('costs' in d) || (d.kind == 'income' && money(d.costs)))
+        // Gasolina do dia de Uber (informativa) e litros do abastecimento, em mililitros.
+        && (!('fuel' in d) || (d.kind == 'income' && d.categoryId == 'inc-uber' && money(d.fuel)))
+        && (!('liters' in d) || (d.kind == 'expense' && d.categoryId == 'exp-gasolina' && whole(d.liters, 1, 1000000)))
         && (d.settled ? date(d.settledOn) && d.cardId == null && !d.skipped : d.settledOn == null)
         && ((d.seriesId == null && d.index == null)
           || (isId(d.seriesId) && whole(d.index, 0, 10000) && id == d.seriesId + '__' + string(d.index)))

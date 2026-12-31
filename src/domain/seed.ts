@@ -33,6 +33,14 @@ export const DEFAULT_CATEGORIES: Category[] = [
 ];
 
 export const UBER = 'inc-uber';
+/**
+ * Categoria dos abastecimentos. Vira documento no primeiro deles, em vez de vir com o app: assim
+ * as regras do Firestore não precisam conhecê-la.
+ */
+export const FUEL = 'exp-gasolina';
+export const FUEL_CATEGORY: Category = expense('gasolina', 'Gasolina', 'fuel', false);
+/** Uber e abastecimentos são sempre do Gui, mesmo quando a Tati registra. */
+export const isGuis = (categoryId: string): boolean => categoryId === UBER || categoryId === FUEL;
 export const SHIFT = 'inc-plantao';
 export const TATI_SALARY = 'inc-salario-tati';
 const EXTRA = ['inc-extra', UBER, SHIFT];

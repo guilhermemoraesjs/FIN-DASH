@@ -50,6 +50,10 @@ export interface Entry extends EntryFields {
   skipped: boolean;
   /** Só entradas: custos já descontados de `amount`, que é o valor líquido. */
   costs?: Cents;
+  /** Só ganhos do Uber: gasolina gasta no dia. Informativa, nunca desconta de `amount`, que é o bruto. */
+  fuel?: Cents;
+  /** Só abastecimentos: mililitros. */
+  liters?: number;
   createdAt: string;
 }
 

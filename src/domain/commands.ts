@@ -3,6 +3,8 @@ import { invoiceMonthFor, openInvoiceMonth } from './cards';
 import { addMonths, dayOf, isDate, isMonth, monthOf, monthsBetween, type ISODate, type Month } from './dates';
 import { projectEntry, type Invoice, type Ledger } from './ledger';
 import { formatMoney, MAX_AMOUNT, splitCents, sumBy, type Cents } from './money';
+import { MAX_LITERS } from './schema';
+import { FUEL, isGuis, UBER } from './seed';
 import type {
   Card, Contribution, Entry, EntryFields, Goal, InvoicePayment, Occurrence, Op, PersonId, Revision, Series,
 } from './types';
@@ -11,6 +13,10 @@ import type {
 export interface EntryDraft extends EntryFields {
   /** Só entradas avulsas: quando informado, `amount` é o valor bruto. */
   costs?: Cents;
+  /** Gasolina do dia de Uber. Não muda o valor. */
+  fuel?: Cents;
+  /** Mililitros abastecidos. */
+  liters?: number;
   date: ISODate;
   invoiceMonth: Month | null;
   settled: boolean;
@@ -58,6 +64,10 @@ export function validateDraft(draft: EntryDraft, ledger: Ledger, original?: Orig
   if (costsOf(draft) && !errors.amount && costsOf(draft) >= draft.amount) {
     errors.costs = 'Os custos precisam ser menores que o valor recebido.';
   }
+  if (detailsOf(draft).fuel! > MAX_AMOUNT) errors.fuel = 'Valor alto demais. Confira os números.';
+  const { liters } = draft;
+  if (draft.categoryId === FUEL && draft.repeat === 'none' && liters !== undefined &&
+    !(Number.isInteger(liters) && liters > 0 && liters <= MAX_LITERS)) errors.liters = 'Confira os litros, como 32,5.';
   if (!isDate(draft.date)) errors.date = 'Informe uma data válida.';
   else if (yearOf(draft.date) > Math.max(yearOf(ledger.today) + MAX_YEARS_AHEAD, original ? yearOf(original.date) : 0)) {
     errors.date = 'Essa data está longe demais. Confira o ano.';
@@ -118,6 +128,13 @@ const usesCard = (draft: EntryDraft) => draft.kind === 'expense' && draft.method
 /** Custo só existe em entrada avulsa; repetição não tem como saber o de cada mês. */
 const costsOf = (draft: EntryDraft): Cents => (draft.kind === 'income' && draft.repeat === 'none' ? draft.costs ?? 0 : 0);
 
+/** Gasolina do dia e litros: só em lançamento avulso, e só na fonte ou categoria deles. */
+function detailsOf(draft: EntryDraft): Pick<Entry, 'fuel' | 'liters'> {
+  if (draft.repeat !== 'none') return {};
+  if (draft.categoryId === UBER && draft.fuel) return { fuel: draft.fuel };
+  return draft.categoryId === FUEL && draft.liters ? { liters: draft.liters } : {};
+}
+
 /** Garante coerência entre tipo, forma de pagamento, conta e cartão. */
 function fieldsOf(draft: EntryDraft): EntryFields {
   const isExpense = draft.kind === 'expense';
@@ -126,7 +143,7 @@ function fieldsOf(draft: EntryDraft): EntryFields {
     kind: draft.kind,
     description: draft.description.trim(),
     amount: draft.amount - costsOf(draft),
-    person: draft.person,
+    person: isGuis(draft.categoryId) ? 'gui' : draft.person,
     categoryId: draft.categoryId,
     notes: draft.notes.trim(),
     tag: draft.tag.trim(),
@@ -150,10 +167,10 @@ function statusOf(draft: EntryDraft): Pick<Entry, 'settled' | 'settledOn'> {
 
 /** O que muda em um lançamento já existente. */
 function edited(item: Occurrence, draft: EntryDraft, ledger: Ledger): Entry {
-  const { costs: _old, ...entry } = toEntry(item);
+  const { costs: _costs, fuel: _fuel, liters: _liters, ...entry } = toEntry(item);
   const costs = costsOf(draft);
   return {
-    ...entry, ...fieldsOf(draft), ...statusOf(draft), ...(costs ? { costs } : {}),
+    ...entry, ...fieldsOf(draft), ...statusOf(draft), ...(costs ? { costs } : {}), ...detailsOf(draft),
     date: draft.date, invoiceMonth: invoiceOf(draft, ledger),
   };
 }
@@ -168,7 +185,7 @@ export function createEntry(draft: EntryDraft, ledger: Ledger): Op[] {
   const invoiceMonth = invoiceOf(draft, ledger);
   if (draft.repeat === 'none') {
     return [setEntry({
-      ...fields, ...statusOf(draft), ...(costsOf(draft) ? { costs: costsOf(draft) } : {}), id: newId(), date: draft.date, invoiceMonth,
+      ...fields, ...statusOf(draft), ...(costsOf(draft) ? { costs: costsOf(draft) } : {}), ...detailsOf(draft), id: newId(), date: draft.date, invoiceMonth,
       seriesId: null, index: null, skipped: false, createdAt: nowISO(),
     })];
   }

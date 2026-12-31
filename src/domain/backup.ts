@@ -5,8 +5,8 @@ import type { Month } from './dates';
 import { findProblems } from './schema';
 import { COLLECTIONS, personName, type Database } from './types';
 
-/** 2: planos de renda extra, classificação das despesas e custos das entradas. */
-export const SCHEMA_VERSION = 2;
+/** 2: planos de renda extra, classificação das despesas e custos das entradas. 3: gasolina do dia e litros. */
+export const SCHEMA_VERSION = 3;
 
 export const exportBackup = (db: Database): string =>
   JSON.stringify({ app: 'fin-dash', version: SCHEMA_VERSION, exportedAt: new Date().toISOString(), data: db }, null, 2);
@@ -52,7 +52,7 @@ export function exportCsv(ledger: Ledger, months: Month[]): string {
   const header = [
     'Mês', 'Data', 'Tipo', 'Descrição', 'Valor', 'Categoria', 'Responsável', 'Classificação',
     'Pagamento', 'Conta ou cartão', 'Parcela', 'Situação', 'Etiqueta', 'Observações',
-    'Essencial ou outras', 'Valor bruto', 'Custos',
+    'Essencial ou outras', 'Valor bruto', 'Custos', 'Gasolina do dia', 'Litros',
   ];
   const rows = months.flatMap((month) => ledger.occurrences(month).map((o) => [
     cell(month), cell(fullDate(o.date)), cell(o.kind === 'income' ? 'Entrada' : 'Saída'), cell(o.description),
@@ -65,6 +65,7 @@ export function exportCsv(ledger: Ledger, months: Month[]): string {
     cell(o.tag), cell(o.notes),
     cell(o.kind === 'expense' ? NEED_LABEL[ledger.needOf(o)] : ''),
     cell(o.costs ? decimal(o.amount + o.costs) : ''), cell(o.costs ? decimal(o.costs) : ''),
+    cell(o.fuel ? decimal(o.fuel) : ''), cell(o.liters ? String(o.liters / 1000).replace('.', ',') : ''),
   ].join(';')));
   return `\ufeff${[header.map(cell).join(';'), ...rows].join('\r\n')}`;
 }

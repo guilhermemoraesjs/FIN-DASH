@@ -1,9 +1,10 @@
 import {
-  ArrowDownLeft, ArrowUpRight, CalendarCheck, CalendarRange, ChartNoAxesColumn, CreditCard, Ellipsis, House, Plus,
+  ArrowDownLeft, ArrowUpRight, CalendarCheck, CalendarRange, Car, ChartNoAxesColumn, CreditCard, Ellipsis, Fuel as FuelIcon, House, Plus,
   Settings as SettingsIcon, Target, type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Cards } from '../pages/Cards';
+import { Fuel, Uber, useQuickAdd } from '../pages/Drive';
 import { Expenses } from '../pages/Expenses';
 import { Goals } from '../pages/Goals';
 import { Incomes } from '../pages/Incomes';
@@ -13,21 +14,27 @@ import { Reports } from '../pages/Reports';
 import { Settings } from '../pages/Settings';
 import { Today } from '../pages/Today';
 import { EntryEditor } from '../ui/EntryEditor';
+import { QuickEditor } from '../ui/QuickEditor';
 import { cx, Sheet } from '../ui/kit';
 import { Notices } from '../ui/Notices';
 import { useApp } from './state';
 
-const MODULES: { id: string; label: string; short?: string; icon: LucideIcon; primary?: boolean }[] = [
+const MODULES: { id: string; label: string; short?: string; icon: LucideIcon; primary?: boolean; daily?: boolean }[] = [
   { id: 'hoje', label: 'Hoje', icon: CalendarCheck, primary: true },
   { id: 'inicio', label: 'Visão geral', icon: House },
   { id: 'entradas', label: 'Entradas', icon: ArrowDownLeft, primary: true },
   { id: 'saidas', label: 'Saídas', icon: ArrowUpRight, primary: true },
+  { id: 'uber', label: 'Uber', icon: Car, daily: true },
+  { id: 'gasolina', label: 'Gasolina', icon: FuelIcon, daily: true },
   { id: 'planejamento', label: 'Planejamento', short: 'Plano', icon: CalendarRange, primary: true },
   { id: 'cartoes', label: 'Cartões e contas', icon: CreditCard },
   { id: 'relatorios', label: 'Relatórios', icon: ChartNoAxesColumn },
   { id: 'metas', label: 'Metas', icon: Target },
   { id: 'config', label: 'Configurações', icon: SettingsIcon },
 ];
+
+/** No celular, o uso diário vem primeiro em Mais. */
+const MORE = [...MODULES.filter((m) => m.daily), ...MODULES.filter((m) => !m.primary && !m.daily)];
 
 const parse = () => location.hash.replace(/^#\/?/, '').split('/');
 
@@ -62,8 +69,19 @@ export function App() {
     setMenu(null);
     openEditor({ mode: 'new', kind });
   };
-  // Em Entradas e Saídas o tipo já é óbvio.
-  const quickAdd = () => (page === 'entradas' ? add('income') : page === 'saidas' ? add('expense') : setMenu('add'));
+  const openQuick = useQuickAdd();
+  const addQuick = (kind: 'income' | 'expense') => {
+    setMenu(null);
+    openQuick(kind);
+  };
+  // Nas telas de um tipo só, a escolha já é óbvia.
+  const quickAdd = () => {
+    if (page === 'entradas') add('income');
+    else if (page === 'saidas') add('expense');
+    else if (page === 'uber') addQuick('income');
+    else if (page === 'gasolina') addQuick('expense');
+    else setMenu('add');
+  };
 
   return (
     <div className="app">
@@ -85,6 +103,8 @@ export function App() {
           {page === 'inicio' && <Overview />}
           {page === 'entradas' && <Incomes />}
           {page === 'saidas' && <Expenses view={view} />}
+          {page === 'uber' && <Uber />}
+          {page === 'gasolina' && <Fuel />}
           {page === 'planejamento' && <Planning view={view} param={param} />}
           {page === 'cartoes' && <Cards view={view} param={param} />}
           {page === 'relatorios' && <Reports />}
@@ -109,14 +129,16 @@ export function App() {
         <Sheet title="Novo lançamento" onClose={() => setMenu(null)}>
           <div className="choices">
             <button onClick={() => add('expense')}><strong>Despesa</strong><span>Conta, compra, parcela ou gasto no cartão</span></button>
-            <button onClick={() => add('income')}><strong>Entrada</strong><span>Salário, Uber, plantão ou outra fonte</span></button>
+            <button onClick={() => add('income')}><strong>Entrada</strong><span>Salário, plantão ou outra fonte</span></button>
+            <button onClick={() => addQuick('income')}><strong>Dia de Uber</strong><span>Valor bruto e gasolina usada</span></button>
+            <button onClick={() => addQuick('expense')}><strong>Abastecimento</strong><span>Valor pago no posto e litros</span></button>
           </div>
         </Sheet>
       )}
       {menu === 'more' && (
         <Sheet title="Mais" onClose={() => setMenu(null)}>
           <div className="more-list">
-            {MODULES.filter((m) => !m.primary).map((m) => (
+            {MORE.map((m) => (
               <a key={m.id} href={hrefOf(m.id)} onClick={() => setMenu(null)} aria-current={m.id === page ? 'page' : undefined}>
                 <m.icon size={20} strokeWidth={1.8} aria-hidden />{m.label}{mark(m.id === 'config')}
               </a>
@@ -124,7 +146,9 @@ export function App() {
           </div>
         </Sheet>
       )}
-      {editor && <EntryEditor key={editor.mode === 'edit' ? editor.item.id : 'new'} request={editor} />}
+      {editor && (editor.quick
+        ? <QuickEditor key={editor.mode === 'edit' ? editor.item.id : `new-${editor.kind}`} request={editor} />
+        : <EntryEditor key={editor.mode === 'edit' ? editor.item.id : 'new'} request={editor} />)}
       <ToastView />
     </div>
   );

@@ -1,22 +1,21 @@
 import { useMemo, useState } from 'react';
 import { useApp, type EditorRequest } from '../app/state';
-import { isArchived } from '../domain/archive';
-import { invoiceDates, invoiceMonthFor } from '../domain/cards';
 import {
   createEntry, deleteEntry, draftFrom, updateEntry, validateDraft, ValidationError,
   type EntryDraft, type Errors, type Scope,
 } from '../domain/commands';
-import { addMonths, dateIn, dayLabel, dayOf, isDate, monthLabel, monthOf } from '../domain/dates';
-import { INTERVAL_LABEL, METHOD_LABEL, NATURE_LABEL, NEED_LABEL } from '../domain/labels';
+import { addMonths, dateIn, dayOf, isDate, monthLabel, monthOf } from '../domain/dates';
+import { INTERVAL_LABEL, NATURE_LABEL, NEED_LABEL } from '../domain/labels';
 import { packLots } from '../data/restore';
 import { Ledger, suggestedNeed } from '../domain/ledger';
 import { applyWrites, toChange } from '../domain/merge';
 import { formatMoney, splitCents } from '../domain/money';
 import { ownCategory, renameAll } from '../domain/names';
-import { SHIFT, TATI_SALARY, UBER } from '../domain/seed';
+import { FUEL, isGuis, SHIFT, TATI_SALARY, UBER } from '../domain/seed';
 import { normalize } from '../domain/text';
-import { PEOPLE, type Account, type Card, type Category, type Nature, type Need, type PaymentMethod } from '../domain/types';
-import { Field, MoneyInput, Segmented, Sheet, Switch } from './kit';
+import { PEOPLE, type Nature, type Need } from '../domain/types';
+import { FuelCostField, invoiceFor, LitersField, optionName, PaymentFields, withInvoice } from './entryFields';
+import { Field, MoneyInput, PersonBadge, Segmented, Sheet, Switch } from './kit';
 
 const options = <T extends string>(labels: Record<T, string>) =>
   (Object.entries(labels) as [T, string][]).map(([value, label]) => ({ value, label }));
@@ -25,8 +24,6 @@ const options = <T extends string>(labels: Record<T, string>) =>
 const OWN = '+';
 
 const personOptions = PEOPLE.map((p) => ({ value: p.id, label: p.name }));
-
-const optionName = (doc: Card | Account | Category) => (isArchived(doc) ? `${doc.name} (${'closingDay' in doc ? 'arquivado' : 'arquivada'})` : doc.name);
 
 export function EntryEditor({ request }: { request: EditorRequest }) {
   const { ledger: live, today, month, me, run, closeEditor, status } = useApp();
@@ -65,9 +62,7 @@ export function EntryEditor({ request }: { request: EditorRequest }) {
   const set = (patch: Partial<EntryDraft>) => {
     setServerErrors({});
     setDraft((d) => {
-      const next = { ...d, ...patch };
-      // Mudou a data ou o cartão: a fatura volta a ser calculada pelo fechamento.
-      if ('date' in patch || 'cardId' in patch || 'method' in patch) next.invoiceMonth = null;
+      const next = withInvoice(d, patch);
       if (patch.repeat && !natureTouched && isExpense) {
         next.nature = patch.repeat === 'recurring' ? 'fixed' : 'variable';
       }
@@ -92,16 +87,14 @@ export function EntryEditor({ request }: { request: EditorRequest }) {
   };
   const errors: Errors = submitted ? { ...resolve().errors, ...serverErrors } : serverErrors;
   const onCredit = draft.method === 'credit';
-  const card = onCredit ? ledger.card(draft.cardId) : undefined;
-  const autoInvoice = card && isDate(draft.date) ? invoiceMonthFor(draft.date, card) : null;
-  const invoice = draft.invoiceMonth ?? autoInvoice;
-  // Arquivado só aparece no lançamento que já o usava.
-  const accounts = ledger.db.accounts.filter((a) => a.active || a.id === editing?.accountId);
-  const cards = ledger.db.cards.filter((c) => c.active || c.id === editing?.cardId);
+  const invoice = invoiceFor(draft, ledger).month;
   const tags = useMemo(() => ledger.tags(), [ledger]);
   const names = useMemo(() => ledger.names(kind), [ledger, kind]);
-  const asksCosts = !isExpense && draft.repeat === 'none' && !status.limited &&
-    (Boolean(editing?.costs) || (draft.categoryId === UBER && own === null && !inSeries));
+  // Só registros antigos descontavam custos do valor. No Uber, a gasolina do dia é informativa.
+  const asksCosts = Boolean(editing?.costs) && draft.repeat === 'none' && !status.limited;
+  const asksFuel = !asksCosts && draft.categoryId === UBER && own === null && draft.repeat === 'none' && !inSeries;
+  const asksLiters = draft.categoryId === FUEL && draft.repeat === 'none' && !inSeries;
+  const guis = own === null && isGuis(draft.categoryId);
   const others = useMemo(() => {
     if (!editing) return 0;
     const same = (name: string) => normalize(name) === normalize(editing.description);
@@ -212,6 +205,9 @@ export function EntryEditor({ request }: { request: EditorRequest }) {
         {asksCosts && draft.costs! > 0 && draft.amount > draft.costs! && (
           <span className="field-hint">Líquido de {formatMoney(draft.amount - draft.costs!)}</span>
         )}
+        {asksFuel && draft.fuel! > 0 && draft.amount > 0 && (
+          <span className="field-hint">Líquido estimado de {formatMoney(draft.amount - draft.fuel!)}</span>
+        )}
       </div>
 
       {editing?.installment && (
@@ -256,58 +252,18 @@ export function EntryEditor({ request }: { request: EditorRequest }) {
         </Field>
         <div className="field">
           <span className="field-label">Responsável</span>
-          <Segmented label="Responsável" value={draft.person} options={personOptions} onChange={(person) => set({ person })} />
+          {guis ? <p className="fixed-person"><PersonBadge id="gui" /></p>
+            : <Segmented label="Responsável" value={draft.person} options={personOptions} onChange={(person) => set({ person })} />}
         </div>
 
-        {isExpense && (
-          <>
-            <Field label="Forma de pagamento" error={errors.method}>
-              <select value={draft.method ?? ''}
-                onChange={(e) => {
-                  const method = e.target.value as PaymentMethod;
-                  set({ method, cardId: method === 'credit' ? draft.cardId ?? (cards.length === 1 ? cards[0].id : null) : null });
-                }}>
-                {options(METHOD_LABEL).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-              </select>
-            </Field>
-            {onCredit && (
-              <>
-                <Field label="Cartão" error={errors.cardId}
-                  hint={cards.length ? undefined : 'Cadastre um cartão em “Cartões e contas”.'}>
-                  <select value={draft.cardId ?? ''} onChange={(e) => set({ cardId: e.target.value })}>
-                    <option value="" disabled>Escolher</option>
-                    {cards.map((c) => <option key={c.id} value={c.id}>{optionName(c)}</option>)}
-                  </select>
-                </Field>
-                {card && autoInvoice && invoice && (
-                  <Field label="Entra na fatura" error={errors.invoiceMonth}
-                    hint={`Vence em ${dayLabel(invoiceDates(invoice, card).due)}`}>
-                    <select value={invoice} onChange={(e) => set({ invoiceMonth: e.target.value })}>
-                      {[-1, 0, 1].map((n) => addMonths(autoInvoice, n))
-                        .concat(invoice)
-                        .filter((m, i, all) => all.indexOf(m) === i && m >= monthOf(draft.date))
-                        .sort()
-                        .map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}
-                    </select>
-                  </Field>
-                )}
-              </>
-            )}
-          </>
-        )}
-        {!onCredit && accounts.length > 0 && (
-          <Field label={isExpense ? 'Conta usada' : 'Conta de destino'} error={errors.accountId}>
-            <select value={draft.accountId ?? ''} onChange={(e) => set({ accountId: e.target.value || null })}>
-              <option value="">Não informar</option>
-              {accounts.map((a) => <option key={a.id} value={a.id}>{optionName(a)}</option>)}
-            </select>
-          </Field>
-        )}
+        <PaymentFields ledger={ledger} draft={draft} errors={errors} editing={editing} set={set} />
         {asksCosts && (
           <Field label="Custos (opcional)" error={errors.costs} hint="Descontados do valor. Não cadastre de novo em Saídas.">
             <MoneyInput value={draft.costs ?? 0} onChange={(costs) => set({ costs })} />
           </Field>
         )}
+        {asksFuel && <FuelCostField draft={draft} errors={errors} set={set} />}
+        {asksLiters && <LitersField draft={draft} errors={errors} set={set} />}
         {isExpense && !status.limited && (
           <div className="field">
             <span className="field-label">Classificação</span>

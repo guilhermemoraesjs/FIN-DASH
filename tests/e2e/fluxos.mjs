@@ -69,7 +69,9 @@ try {
     await field('Valor em reais').fill(data.amount);
     await field('Descrição').fill(data.name);
     await field('Fonte').selectOption({ label: data.source });
-    await choose('Responsável', data.person);
+    // Ganho do Uber é sempre do Gui: não há escolha.
+    if (data.source === 'Uber') assert.equal(await dialog.getByRole('radiogroup', { name: 'Responsável' }).count(), 0);
+    else await choose('Responsável', data.person);
     await field(data.source === 'Uber' ? 'Dia trabalhado' : 'Data prevista').fill(data.date);
     if (data.recurring) await choose('Repetição', 'Recorrente');
     if (data.received) await dialog.getByRole('switch').check();
@@ -294,7 +296,7 @@ try {
 
   await step('todas as telas cabem no celular, no tablet e no computador', async () => {
     const pages = ['hoje', 'inicio', 'entradas', 'saidas', 'saidas/parcelas', 'planejamento', 'planejamento/renda', 'planejamento/futuro',
-      'planejamento/calendario', 'cartoes', 'cartoes/contas', 'relatorios', 'metas', 'config'];
+      'planejamento/calendario', 'uber', 'gasolina', 'cartoes', 'cartoes/contas', 'relatorios', 'metas', 'config'];
     const sizes = [['celular', 375, 812, 'light'], ['tablet', 834, 1112, 'light'], ['computador', 1440, 900, 'light'], ['escuro', 375, 812, 'dark']];
     await Promise.all(sizes.map(async ([name, width, height, colorScheme]) => {
       const view = await open({ viewport: { width, height }, colorScheme, storageState: state });

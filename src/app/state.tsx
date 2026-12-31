@@ -9,9 +9,10 @@ import { invert, toChange, type Change } from '../domain/merge';
 import { invalidField } from '../domain/schema';
 import { COLLECTIONS, type Database, type EntryKind, type Occurrence, type Op, type PersonId } from '../domain/types';
 
+/** `quick`: formulário curto de dia de Uber (entrada) ou de abastecimento (despesa). */
 export type EditorRequest =
-  | { mode: 'new'; kind: EntryKind; cardId?: string; preset?: Partial<EntryDraft> }
-  | { mode: 'edit'; item: Occurrence };
+  | { mode: 'new'; kind: EntryKind; cardId?: string; preset?: Partial<EntryDraft>; quick?: boolean }
+  | { mode: 'edit'; item: Occurrence; quick?: boolean };
 
 interface Toast {
   id: number;

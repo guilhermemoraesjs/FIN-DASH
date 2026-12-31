@@ -368,3 +368,5 @@ body:has(dialog[open]) { overflow: hidden; }
 .fold summary { display: flex; justify-content: space-between; align-items: center; min-height: 28px; cursor: pointer; list-style: none; } .fold summary::-webkit-details-marker { display: none; }
 .fold summary svg { color: var(--ink-2); transition: transform .2s; } .fold[open] summary svg { transform: rotate(180deg); } .fold[open] summary { margin-bottom: 12px; } .fold .people-table { margin-bottom: 0; }
 .agenda .row-text strong { white-space: normal; } .facts div { gap: 12px; } .facts dd { white-space: nowrap; } .goal-lines li > span:nth-child(2) { text-align: right; }
+.row-text .row-notes { white-space: normal; }
+.fixed-person { display: flex; align-items: center; min-height: 40px; }

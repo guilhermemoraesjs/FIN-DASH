@@ -6,7 +6,7 @@ import { addExpense, admin, closed, dialog, documents, enter, finish, go, leave,
 
 const { devices } = createRequire(import.meta.url)('playwright');
 const PAGES = ['hoje', 'inicio', 'entradas', 'saidas', 'saidas/parcelas', 'planejamento', 'planejamento/renda', 'planejamento/futuro',
-  'planejamento/calendario', 'cartoes', 'cartoes/contas', 'relatorios', 'metas'];
+  'planejamento/calendario', 'uber', 'gasolina', 'cartoes', 'cartoes/contas', 'relatorios', 'metas'];
 const NAMES = ['entries', 'series', 'revisions', 'cards', 'accounts', 'categories', 'payments', 'goals', 'contributions', 'plans'];
 const everything = async () => Object.fromEntries(await Promise.all(NAMES.map(async (n) => [n, await documents(n)])));
 

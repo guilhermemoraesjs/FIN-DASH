@@ -99,17 +99,17 @@ try {
     await shot('metas');
     await save('Salvar');
     await page.getByText('As metas cobrem o total necessário.').waitFor();
-    assert.match(await text(panel('Uber do Gui')), /Necessário por dia restante R\$ 100,00/);
+    assert.match(await text(panel('Uber do Gui')), /Necessário por dia restante, bruto R\$ 100,00/);
   });
 
-  await step('ganho do Uber com custos recalcula a meta diária', async () => {
-    await page.getByRole('button', { name: 'Registrar ganho' }).click();
-    await field('Valor em reais').fill('250');
-    await field('Custos (opcional)').fill('50');
-    await dialog.getByText('Líquido de R$ 200,00').waitFor();
+  await step('dia de Uber conta pelo bruto na meta e mostra o líquido', async () => {
+    await page.getByRole('button', { name: 'Registrar dia' }).click();
+    await field('Valor bruto recebido').fill('200');
+    await field('Gasolina do dia (opcional)').fill('50');
+    await dialog.getByText('Líquido estimado de R$ 150,00').waitFor();
     await shot('uber');
     await save();
-    assert.match(await text(panel('Uber do Gui')), /R\$ 200,00 de R\$ 600,00 .*antes dos custos R\$ 250,00 Custos R\$ 50,00 Falta para a meta R\$ 400,00 Dias trabalhados 1 de 6 .*por dia restante R\$ 80,00/);
+    assert.match(await text(panel('Uber do Gui')), /R\$ 200,00 de R\$ 600,00 .*Total bruto R\$ 200,00 Gasolina usada no trabalho R\$ 50,00 Líquido estimado R\$ 150,00 Falta para a meta R\$ 400,00 Dias trabalhados 1 de 6 .*por dia restante, bruto R\$ 80,00/);
   });
 
   await step('plantão entra com o valor padrão, que pode ser outro', async () => {

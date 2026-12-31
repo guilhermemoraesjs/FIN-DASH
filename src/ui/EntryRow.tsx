@@ -2,6 +2,7 @@ import { Repeat } from 'lucide-react';
 import { useApp } from '../app/state';
 import { setSettled } from '../domain/commands';
 import { dayLabel, lateLabel } from '../domain/dates';
+import { formatLiters } from '../domain/fuel';
 import { METHOD_LABEL } from '../domain/labels';
 import { normalize } from '../domain/text';
 import type { Occurrence } from '../domain/types';
@@ -36,6 +37,8 @@ export function EntryRow({ item, showCheck = true, agenda }: { item: Occurrence;
             <PersonBadge id={item.person} />
             {source && <em>{source}</em>}
             {item.costs !== undefined && <em>custos de <Money value={item.costs} /></em>}
+            {item.fuel !== undefined && <em>gasolina de <Money value={item.fuel} /></em>}
+            {item.liters !== undefined && <em>{formatLiters(item.liters)}</em>}
             {item.installment && <em>{item.installment.number} de {item.installment.total}</em>}
             {item.recurring && <Repeat size={12} aria-label="Recorrente" />}
             {item.tag && <em className="tag">{item.tag}</em>}

@@ -3,9 +3,10 @@ import { useApp } from '../app/state';
 import { dateIn, monthName, monthOf } from '../domain/dates';
 import { extraIncome, shiftValue, targetsOf, type ExtraMonth } from '../domain/extra';
 import { formatMoney, type Cents } from '../domain/money';
-import { emptyPlan, SHIFT, UBER } from '../domain/seed';
+import { emptyPlan, SHIFT } from '../domain/seed';
 import type { MonthPlan } from '../domain/types';
 import { EntryRow } from '../ui/EntryRow';
+import { useQuickAdd } from './Drive';
 import { cx, Field, Meter, Money, MoneyInput, Segmented, Sheet } from '../ui/kit';
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -63,7 +64,7 @@ export function ExtraIncome() {
   return (
     <>
       {status.limited && (
-        <p className="note">Metas, custos, plantões e a escolha entre Essencial e Outras ficam disponíveis quando as novas regras do Firebase forem publicadas. Os totais abaixo já funcionam, com a classificação sugerida por cada categoria.</p>
+        <p className="note">Metas, plantões e a escolha entre Essencial e Outras ficam disponíveis quando as novas regras do Firebase forem publicadas. Os totais abaixo já funcionam, com a classificação sugerida por cada categoria.</p>
       )}
       <section className="hero">
         <div className="verdict">
@@ -144,25 +145,20 @@ function Amount({ received, target, label }: { received: Cents; target: Cents; l
 const dayFor = (month: string, today: string) => (monthOf(today) === month ? today : dateIn(month, 1));
 
 function Uber({ e }: { e: ExtraMonth }) {
-  const { month, today, openEditor, status } = useApp();
   const u = e.uber;
-  const date = dayFor(month, today);
-  const past = date <= today;
-  const add = () => openEditor({
-    mode: 'new', kind: 'income',
-    preset: { categoryId: UBER, person: 'gui', description: 'Uber', date, settled: past, settledOn: past ? date : null },
-  });
+  const add = useQuickAdd();
   return (
     <section className="panel">
-      <div className="panel-head"><h2>Uber do Gui</h2>{!status.limited && <button className="link small" onClick={add}>Registrar ganho</button>}</div>
+      <div className="panel-head"><h2><a href="#/uber">Uber do Gui</a></h2><button className="link small" onClick={() => add('income')}>Registrar dia</button></div>
       <Amount received={u.received} target={u.target} label="Uber do Gui" />
       <dl className="facts">
-        <div><dt>Recebido, antes dos custos</dt><dd><Money value={u.gross} /></dd></div>
-        <div><dt>Custos</dt><dd><Money value={u.costs} /></dd></div>
+        <div><dt>Total bruto</dt><dd><Money value={u.gross} /></dd></div>
+        <div><dt>Gasolina usada no trabalho</dt><dd><Money value={u.costs} /></dd></div>
+        <div><dt>Líquido estimado</dt><dd><Money value={u.net} /></dd></div>
         <div><dt>Falta para a meta</dt><dd><Money value={u.missing} /></dd></div>
         <div><dt>Dias trabalhados</dt><dd className="num">{u.daysWorked}{u.daysPlanned > 0 && ` de ${u.daysPlanned}`}</dd></div>
-        <div><dt>Média por dia</dt><dd>{u.average === null ? '—' : <Money value={u.average} />}</dd></div>
-        <div className="total"><dt>Necessário por dia restante</dt><dd>{u.daily === null ? '—' : <Money value={u.daily} />}</dd></div>
+        <div><dt>Média bruta por dia</dt><dd>{u.average === null ? '—' : <Money value={u.average} />}</dd></div>
+        <div className="total"><dt>Necessário por dia restante, bruto</dt><dd>{u.daily === null ? '—' : <Money value={u.daily} />}</dd></div>
       </dl>
       <p className="caption">{uberHint(e)}</p>
       <Items items={u.items} />
@@ -263,7 +259,7 @@ function PlanForm({ onClose }: { onClose(): void }) {
         <Segmented<MonthPlan['split']> label="Dividir em" value={form.split} onChange={convert}
           options={[{ value: 'value', label: 'Reais' }, { value: 'percent', label: 'Porcentagem' }]} />
         <div className="form-grid">
-          {goal('Meta do Uber', 'uber', 'Valor líquido, já sem os custos.')}
+          {goal('Meta do Uber', 'uber', 'Valor bruto: a gasolina já está nas despesas.')}
           {goal('Meta de plantões', 'shifts', 'Vazia, usa os plantões planejados.')}
         </div>
         {over ? <p className="field-error" role="alert">As porcentagens passam de 100%.</p>

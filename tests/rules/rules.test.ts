@@ -152,6 +152,8 @@ it('documentos do formato anterior continuam aceitos, e os campos novos também'
   const own = sample('categories', (d) => d.kind === 'income');
   await assertSucceeds(save('categories', own));
   await assertSucceeds(save('entries', { ...sample('entries', (d) => d.costs !== undefined), id: 'livre', categoryId: own.id }));
+  await assertSucceeds(save('entries', { ...sample('entries', (d) => d.fuel !== undefined), id: 'dia' }));
+  await assertSucceeds(save('entries', { ...sample('entries', (d) => d.liters !== undefined), id: 'tanque' }));
   const plan = sample('plans');
   await assertSucceeds(save('plans', { ...plan, split: 'value', uber: 60000, shifts: 30000, shiftValue: null }));
   await assertSucceeds(deleteDoc(doc(gui(), `${HOUSE}/plans/${plan.id}`)));
@@ -185,6 +187,11 @@ describe('dados inválidos são recusados', () => {
       'cartão sem fatura': { ...onCard, invoiceMonth: null }, 'cartão sem ser crédito': { cardId: 'nu' },
       'classificação em uma entrada': { need: 'essential' }, 'custo zero': { costs: 0 }, 'custo em texto': { costs: '10' },
       'custo em uma despesa': { ...onCard, method: 'pix', cardId: null, invoiceMonth: null, categoryId: 'exp-lazer', costs: 100 },
+      'gasolina zero': { categoryId: 'inc-uber', fuel: 0 }, 'gasolina quebrada': { categoryId: 'inc-uber', fuel: 1.5 }, 'gasolina fora do Uber': { fuel: 100 },
+      'gasolina do dia em uma despesa': { ...onCard, categoryId: 'exp-gasolina', fuel: 100 },
+      'litros zero': { ...onCard, categoryId: 'exp-gasolina', liters: 0 }, 'litros em texto': { ...onCard, categoryId: 'exp-gasolina', liters: '30' },
+      'litros demais': { ...onCard, categoryId: 'exp-gasolina', liters: 1000001 }, 'litros fora da gasolina': { ...onCard, categoryId: 'exp-lazer', liters: 1000 },
+      'litros em uma entrada': { categoryId: 'inc-uber', liters: 1000 },
       'classificação estranha': { ...onCard, categoryId: 'exp-lazer', need: 'x' },
       'campo desconhecido': { extra: 1 }, 'apagado e recebido': { skipped: true }, 'mês de repetição com id trocado': { seriesId: 's', index: 1 },
     }],

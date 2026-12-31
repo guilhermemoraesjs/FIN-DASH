@@ -2,6 +2,8 @@ import {
   changeCycle, contribute, createEntry, deleteEntry, draftFrom, payInvoice, setSettled, updateEntry, type EntryDraft,
 } from '../src/domain/commands';
 import { Ledger } from '../src/domain/ledger';
+import { withFuelCategory } from '../src/domain/fuel';
+import { FUEL } from '../src/domain/seed';
 import { applyOps } from '../src/data/store';
 import { emptyDatabase, type Card, type Database, type Goal, type Op } from '../src/domain/types';
 
@@ -66,6 +68,11 @@ export function fullDatabase(): Database {
   sim.run((l) => contribute(goal, { amount: -200, date: '2026-07-10', month: null, person: 'tati' }, l));
   sim.run((l) => createEntry(income({ categoryId: 'inc-uber', description: 'Uber', amount: 20000, costs: 4500 }), l));
   sim.run((l) => createEntry(expense({ need: 'other', description: 'Cinema' }), l));
+  sim.run((l) => createEntry(income({ categoryId: 'inc-uber', description: 'Uber', amount: 18000, fuel: 3500 }), l));
+  sim.run((l) => {
+    const next = withFuelCategory(l);
+    return [...next.ops, ...createEntry(expense({ ...credit, categoryId: FUEL, description: 'Gasolina', liters: 32500 }), next.ledger)];
+  });
   // Arquivado depois de usado: o histórico continua válido.
   return { ...sim.db, accounts: sim.db.accounts.map((a) => ({ ...a, active: false })) };
 }

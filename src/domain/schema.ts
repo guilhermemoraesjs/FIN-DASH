@@ -1,6 +1,6 @@
 import { isDate, isMonth } from './dates';
 import { MAX_AMOUNT } from './money';
-import { DEFAULT_CATEGORIES } from './seed';
+import { DEFAULT_CATEGORIES, FUEL, UBER } from './seed';
 import { COLLECTIONS, type CollectionName, type Database, type Doc, type EntryKind } from './types';
 
 /**
@@ -13,6 +13,8 @@ const text = (max: number, min = 0): Check => (v) => typeof v === 'string' && v.
 const oneOf = (...options: unknown[]): Check => (v) => options.includes(v);
 const int = (min: number, max: number): Check => (v) => Number.isSafeInteger(v) && (v as number) >= min && (v as number) <= max;
 const orNull = (check: Check): Check => (v, d) => v === null || check(v, d);
+/** Mil litros, em mililitros. */
+export const MAX_LITERS = 1_000_000;
 const bool: Check = (v) => typeof v === 'boolean';
 const money = int(1, MAX_AMOUNT);
 const day = int(1, 31);
@@ -56,6 +58,8 @@ const SHAPES: Record<CollectionName, Record<string, Check>> = {
     index: (v, d) => (d.seriesId === null ? v === null : index(v, d) && d.id === `${d.seriesId}__${v}`),
     skipped: bool,
     costs: (v, d) => v === undefined || (d.kind === 'income' && money(v, d)),
+    fuel: (v, d) => v === undefined || (d.kind === 'income' && d.categoryId === UBER && money(v, d)),
+    liters: (v, d) => v === undefined || (d.kind === 'expense' && d.categoryId === FUEL && int(1, MAX_LITERS)(v, d)),
     createdAt: text(40),
   },
   series: {

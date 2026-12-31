@@ -1,4 +1,6 @@
 import { addMonths, monthRange, type Month } from './dates';
+import { uberTotals } from './extra';
+import { fuelMonth } from './fuel';
 import type { Ledger, MonthSummary, NeedTotal } from './ledger';
 import type { Cents } from './money';
 import { normalize } from './text';
@@ -10,6 +12,18 @@ export interface MonthRow extends MonthSummary {
   card: Cents;
   needs: Record<Need, NeedTotal>;
   people: Record<PersonId, { income: Cents; expense: Cents }>;
+  drive: Drive;
+}
+
+/** Leitura à parte: o bruto já está nas entradas, e os abastecimentos, nas despesas. */
+export interface Drive {
+  gross: Cents;
+  /** Gasolina atribuída aos dias de Uber; não é outra despesa. */
+  uberFuel: Cents;
+  /** Abastecimentos, pela data de cada um. */
+  fuel: Cents;
+  /** Parte deles no cartão, que pesa no mês da fatura. */
+  onCard: boolean;
 }
 
 export interface CategoryTotal {
@@ -31,6 +45,7 @@ export interface Report {
   tags: { tag: string; amount: Cents }[];
   cards: { id: string; name: string; color: string; amount: Cents }[];
   people: Record<PersonId, { income: Cents; expense: Cents; categories: CategoryTotal[] }>;
+  drive: Drive;
 }
 
 const UNKNOWN = (id: string): Category => ({
@@ -55,7 +70,10 @@ export function monthRow(ledger: Ledger, month: Month): MonthRow {
     else variable += o.amount;
     if (o.cardId) card += o.amount;
   }
-  return { ...ledger.summary(month), fixed, variable, card, needs: ledger.needs(month), people: ledger.personTotals(month) };
+  const { gross, costs } = uberTotals(ledger, month);
+  const { total, items } = fuelMonth(ledger, month);
+  const drive = { gross, uberFuel: costs, fuel: total, onCard: items.some((o) => o.cardId !== null) };
+  return { ...ledger.summary(month), drive, fixed, variable, card, needs: ledger.needs(month), people: ledger.personTotals(month) };
 }
 
 /** `count` meses terminando em `end`. */
@@ -97,6 +115,12 @@ export function buildReport(ledger: Ledger, end: Month, count: number): Report {
       .filter((c) => c.amount > 0)
       .sort((a, b) => b.amount - a.amount),
     people: { gui: person('gui'), tati: person('tati') },
+    drive: {
+      gross: rows.reduce((t, r) => t + r.drive.gross, 0),
+      uberFuel: rows.reduce((t, r) => t + r.drive.uberFuel, 0),
+      fuel: rows.reduce((t, r) => t + r.drive.fuel, 0),
+      onCard: rows.some((r) => r.drive.onCard),
+    },
   };
 }
 

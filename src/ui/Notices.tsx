@@ -6,6 +6,7 @@ import { fullDate, isDate, isMonth, monthLabel, monthName } from '../domain/date
 import { ACCOUNT_LABEL, GOAL_LABEL, METHOD_LABEL, NATURE_LABEL, NEED_LABEL } from '../domain/labels';
 import type { Ledger } from '../domain/ledger';
 import type { Change, Difference } from '../domain/merge';
+import { formatLiters } from '../domain/fuel';
 import { formatMoney } from '../domain/money';
 import { personName, type Card, type Doc, type Entry, type Series } from '../domain/types';
 import { Sheet } from './kit';
@@ -119,7 +120,7 @@ const FIELD: Record<string, string> = {
   description: 'Nome', name: 'Nome', amount: 'Valor', person: 'Responsável', categoryId: 'Categoria', notes: 'Observações',
   tag: 'Etiqueta', nature: 'Tipo', method: 'Pagamento', date: 'Data', settled: 'Situação', skipped: 'Situação', revisions: 'Repetição',
   limit: 'Limite', closingDay: 'Datas', institution: 'Instituição', active: 'Situação', color: 'Cor', type: 'Tipo', target: 'Valor desejado',
-  need: 'Classificação', extra: 'Renda extra', costs: 'Custos', goal: 'Meta voluntária', split: 'Divisão', uber: 'Meta do Uber',
+  need: 'Classificação', extra: 'Renda extra', costs: 'Custos', fuel: 'Gasolina do dia', liters: 'Litros', goal: 'Meta voluntária', split: 'Divisão', uber: 'Meta do Uber',
   shifts: 'Meta de plantões', uberDays: 'Dias de Uber', shiftCount: 'Plantões planejados', shiftValue: 'Valor do plantão',
   initial: 'Já guardado', deadline: 'Prazo', archived: 'Situação', icon: 'Ícone', adjustable: 'Dá para reduzir', month: 'Mês',
 };
@@ -147,6 +148,8 @@ function show(field: string, doc: Doc, ledger: Ledger): string {
     return e.settled ? `${e.kind === 'income' ? 'Recebido' : 'Pago'} em ${fullDate(e.settledOn!)}` : 'Pendente';
   }
   if (field === 'amount' && 'costs' in doc && doc.costs) return `${formatMoney(doc.amount)}, já sem ${formatMoney(doc.costs)} de custos`;
+  if (field === 'fuel' && !value) return 'Não informada';
+  if (field === 'liters') return value ? formatLiters(value as number) : 'Não informados';
   if (field === 'need') return value ? NEED_LABEL[value as 'other'] : 'Sugestão da categoria';
   if ('uberDays' in doc) {
     if (field === 'uberDays' || field === 'shiftCount') return String(value);

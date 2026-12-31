@@ -244,6 +244,57 @@ await finish(async () => {
     await context.close();
   });
 
+  await step('Uber e Gasolina: um registra, o outro vê e edita, também sem internet, sem duplicar', async () => {
+    const [gui, tati] = await Promise.all([enter('gui@example.com'), enter('tati@example.com')]);
+    await Promise.all([gui, tati].map(({ page }) => page.locator('h1').waitFor()));
+    const add = async (page, path, fill) => {
+      await go(page, path);
+      await page.locator('.page-header').getByRole('button', { name: /^Registrar/ }).click();
+      for (const [label, value] of Object.entries(fill)) await dialog(page).getByLabel(label, { exact: true }).fill(value);
+      await dialog(page).getByRole('button', { name: 'Adicionar' }).click();
+      await closed(page);
+    };
+    const mine = async (category) => (await documents('entries')).filter((e) => e.categoryId === category);
+    const verdict = (page) => page.locator('.verdict strong').innerText();
+    // A Tati registra: o responsável continua sendo o Gui.
+    await add(tati.page, 'uber', { 'Valor bruto recebido': '180', 'Gasolina do dia (opcional)': '35' });
+    await go(gui.page, 'uber');
+    await gui.page.locator('.verdict').getByText('145,00').waitFor();
+    assert.deepEqual((await mine('inc-uber')).map((e) => [e.amount, e.fuel, e.person]), [[18000, 3500, 'gui']]);
+    // Cada um muda um campo do mesmo dia, um deles sem internet.
+    const change = async (page, label, value) => {
+      await page.locator('.row-main').click();
+      await dialog(page).getByLabel(label, { exact: true }).fill(value);
+      await dialog(page).getByRole('button', { name: 'Salvar' }).click();
+      await closed(page);
+    };
+    await tati.context.setOffline(true);
+    await change(tati.page, 'Gasolina do dia (opcional)', '40');
+    assert.match(await verdict(tati.page), /140,00/);
+    await change(gui.page, 'Valor bruto recebido', '200');
+    await until(async () => (await mine('inc-uber'))[0].amount === 20000, 'bruto do Gui');
+    await tati.context.setOffline(false);
+    await until(async () => (await mine('inc-uber'))[0].fuel === 4000, 'gasolina da Tati');
+    await Promise.all([gui, tati].map(({ page }) => page.locator('.verdict').getByText('160,00').waitFor()));
+    // O primeiro abastecimento dos dois sai sem internet: uma categoria só, dois registros.
+    await Promise.all([gui, tati].map(({ context }) => context.setOffline(true)));
+    await add(gui.page, 'gasolina', { 'Valor total pago': '100', 'Litros (opcional)': '16,5' });
+    await add(tati.page, 'gasolina', { 'Valor total pago': '60' });
+    await Promise.all([gui, tati].map(({ context }) => context.setOffline(false)));
+    await until(async () => (await mine('exp-gasolina')).length === 2, 'os dois abastecimentos');
+    await Promise.all([gui, tati].map(({ page }) => page.locator('.verdict').getByText('160,00').waitFor()));
+    assert.equal((await documents('categories')).filter((c) => c.id === 'exp-gasolina').length, 1);
+    assert.deepEqual((await mine('exp-gasolina')).map((e) => [e.amount, e.liters, e.person]).sort((a, b) => b[0] - a[0]), [[10000, 16500, 'gui'], [6000, undefined, 'gui']]);
+    assert.equal(await tati.page.getByText('precisa de decisão').count(), 0);
+    // Um apaga, some para o outro.
+    await gui.page.locator('.row-main', { hasText: 'Sem litros' }).click();
+    await dialog(gui.page).getByRole('button', { name: 'Apagar' }).click();
+    await dialog(gui.page).getByRole('button', { name: /^Apagar/ }).click();
+    await tati.page.locator('.verdict').getByText('100,00').waitFor();
+    await shot(tati.page, 'gasolina-tati');
+    await Promise.all([gui, tati].map(({ context }) => context.close()));
+  });
+
   await step('acesso retirado fecha o app na hora e limpa o aparelho', async () => {
     const { page, context } = await enter('tati@example.com');
     await go(page, 'saidas');
