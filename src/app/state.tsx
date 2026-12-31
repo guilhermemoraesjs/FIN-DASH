@@ -61,7 +61,8 @@ export function useApp(): AppState {
 function useToday(): string {
   const [day, setDay] = useState(currentDay);
   useEffect(() => {
-    const check = () => setDay(currentDay());
+    // Com um painel aberto, espera: a troca de mês não pode levar o que está sendo digitado.
+    const check = () => { if (!document.querySelector('dialog[open]')) setDay(currentDay()); };
     const timer = setInterval(check, 60_000);
     document.addEventListener('visibilitychange', check);
     return () => {
@@ -83,7 +84,13 @@ export function AppProvider(props: {
   const today = useToday();
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const db = snapshot?.db;
-  const [month, setMonth] = useState<Month>(() => monthOf(currentDay()));
+  const [month, setMonth] = useState<Month>(() => monthOf(today));
+  // Na virada do mês, quem estava no mês atual continua nele. Quem consultava outro não é interrompido.
+  const [current, setCurrent] = useState(monthOf(today));
+  if (monthOf(today) !== current) {
+    setCurrent(monthOf(today));
+    if (month === current) setMonth(monthOf(today));
+  }
   const [toast, setToast] = useState<Toast | null>(null);
   const [editor, setEditor] = useState<EditorRequest | null>(null);
   const [seen, setSeen] = useState(() => readSeen(me));

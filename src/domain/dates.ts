@@ -4,9 +4,9 @@ export type Month = string;
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
-export function today(now = new Date()): ISODate {
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-}
+/** O dia é sempre o de Brasília, mesmo com o aparelho em outro fuso. "sv-SE" escreve 2026-07-15. */
+const BRASILIA = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' });
+export const today = (now = new Date()): ISODate => BRASILIA.format(now);
 
 export const monthOf = (date: ISODate): Month => date.slice(0, 7);
 export const dayOf = (date: ISODate): number => Number(date.slice(8, 10));
@@ -30,6 +30,13 @@ export const daysInMonth = (month: Month): number =>
 /** Dia 31 em fevereiro vira o último dia do mês. */
 export const dateIn = (month: Month, day: number): ISODate =>
   `${month}-${pad(Math.min(day, daysInMonth(month)))}`;
+
+const DAY = 86_400_000;
+/** Conta em UTC, onde todo dia tem 24 horas. */
+export const addDays = (date: ISODate, count: number): ISODate =>
+  new Date(Date.parse(date) + count * DAY).toISOString().slice(0, 10);
+/** Quantos dias separam `from` de `to` (negativo se `to` vier antes). */
+export const daysBetween = (from: ISODate, to: ISODate): number => (Date.parse(to) - Date.parse(from)) / DAY;
 
 /** 0 = domingo. */
 export const weekdayOf = (date: ISODate): number =>
@@ -58,4 +65,12 @@ export const monthShort = (month: Month): string => monthName(month).slice(0, 3)
 export const monthTiny = (month: Month): string => `${monthShort(month)}/${month.slice(2, 4)}`;
 
 export const dayLabel = (date: ISODate): string => `${dayOf(date)} ${monthShort(monthOf(date))}`;
+/** "Sexta-feira, 15 de janeiro". */
+export const longDay = (date: ISODate): string =>
+  `${['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado'][weekdayOf(date)]}, ${dayOf(date)} de ${monthName(monthOf(date))}`;
+/** Há quanto tempo um vencimento passou. */
+export const lateLabel = (date: ISODate, now: ISODate): string => {
+  const days = daysBetween(date, now);
+  return days === 1 ? 'Venceu ontem' : `Há ${days} dias`;
+};
 export const fullDate = (date: ISODate): string => date.split('-').reverse().join('/');
