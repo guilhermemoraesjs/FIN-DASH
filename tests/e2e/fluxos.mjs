@@ -97,7 +97,7 @@ try {
     await income({ amount: '6.500,00', name: 'Salário', source: 'Salário do Gui', person: 'Gui', date: '2026-07-05', recurring: true, received: true });
     await income({ amount: '5200', name: 'Salário', source: 'Salário da Tati', person: 'Tati', date: '2026-07-30', recurring: true });
     await income({ amount: '480,50', name: 'Corridas da semana', source: 'Uber', person: 'Gui', date: '2026-07-18' });
-    assert.match(await text('.totals'), /12\.180,50.*6\.500,00.*5\.680,50/);
+    assert.match(await text('.summary'), /A receber em \S+ R\$ 5\.680,50 Previsto no mês R\$ 12\.180,50 Recebido R\$ 6\.500,00/);
   });
 
   await step('cadastra cartão e conta', async () => {
@@ -123,9 +123,9 @@ try {
   await step('compra de R$ 900 em 3x vira três parcelas de R$ 300', async () => {
     await expense({ amount: '900', name: 'Aspirador', category: 'Moradia', card: 'Nubank', date: '2026-07-10', repeat: 'Parcelada', installments: 3 });
     await go('saidas');
-    assert.match(await text('.totals'), /Previsto no mês R\$ 300,00/);
+    assert.match(await text('.summary'), /Previsto no mês R\$ 300,00/);
     for (const expected of ['300,00', '300,00', '300,00']) {
-      assert.match(await text('.totals'), new RegExp(`R\\$ ${expected}`));
+      assert.match(await text('.summary'), new RegExp(`R\\$ ${expected}`));
       await page.getByRole('button', { name: 'Próximo mês' }).click();
     }
     await page.getByText('Nenhuma despesa em outubro').waitFor();
@@ -216,7 +216,7 @@ try {
   await step('dados sobrevivem ao recarregar', async () => {
     await page.reload();
     await go('saidas');
-    assert.match(await text('.totals'), /4\.932,25/);
+    assert.match(await text('.summary'), /4\.932,25/);
   });
 
   await step('apagar compra parcelada inteira', async () => {
@@ -248,7 +248,7 @@ try {
       if (shots) await page.screenshot({ path: `${shots}/arquivar-${name}.png`, fullPage: true });
     };
     await go('saidas');
-    const totals = await text('.totals');
+    const totals = await text('.summary');
     await go('cartoes');
     const card = await page.locator('.credit-card strong').first().innerText();
     const cardPage = (await page.locator('.credit-card').first().getAttribute('href')).slice(2);
@@ -262,7 +262,7 @@ try {
     await archive('metas', async () => { await page.locator('.goal button').first().click(); await dialog.getByRole('button', { name: 'Editar meta' }).click(); }, 'meta');
 
     await go('saidas');
-    assert.equal(await text('.totals'), totals);
+    assert.equal(await text('.summary'), totals);
     await page.locator('.page-header').getByRole('button', { name: 'Nova despesa' }).click();
     const options = async (label) => dialog.getByLabel(label, { exact: true }).locator('option').allInnerTexts();
     assert.ok(!(await options('Categoria')).some((o) => o.includes('Mercado')));

@@ -75,6 +75,8 @@ Regras primeiro, site depois. As regras atuais aceitam tudo o que a versão ante
 | `src/domain` | Regras e cálculos, sem interface. `ledger.ts` calcula, `commands.ts` valida e altera |
 | `src/data` | Persistência: `sync.ts` (fila e envio), `restore.ts`, `vault.ts`, `firebase.ts` (real) e `localStore.ts` (desenvolvimento) |
 | `src/pages`, `src/ui`, `src/app` | Telas, componentes e estrutura |
+| `src/styles` | `tokens.css` tem todas as cores, espaços e raios, nos temas escuro e claro. `app.css` só usa esses valores |
+| `marca` | Símbolo e logotipo em SVG, para fundo escuro e claro. No app, a marca está em `src/ui/Logo.tsx` |
 | `firestore.rules` | Quem acessa e o que pode ser gravado |
 
 O formato dos registros está em dois lugares que precisam andar juntos: `src/domain/schema.ts` (app e backup) e `firestore.rules` (servidor). As categorias iniciais também: `src/domain/seed.ts` e a função `builtIn` das regras. No Firestore, as revisões de uma repetição ficam em documentos próprios (`revisions`), porque as regras não conseguem conferir uma lista longa.

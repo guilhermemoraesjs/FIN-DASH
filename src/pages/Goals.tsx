@@ -4,7 +4,7 @@ import { useApp } from '../app/state';
 import { contribute, deleteContribution } from '../domain/commands';
 import { fullDate, isMonth, monthLabel, monthOf, monthsBetween } from '../domain/dates';
 import { GOAL_LABEL } from '../domain/labels';
-import { formatPercent } from '../domain/money';
+import { formatMoney, formatPercent } from '../domain/money';
 import type { Goal, GoalType } from '../domain/types';
 import { ArchiveButton, ArchiveNote } from '../ui/Archive';
 import { cx, Empty, Field, Meter, Money, MoneyInput, PageHeader, PersonBadge, Segmented, Sheet, Switch } from '../ui/kit';
@@ -29,7 +29,7 @@ export function Goals() {
         </section>
       ) : (
         <>
-          <p className="lead"><Money value={saved} className="strong" /> guardados ao todo.</p>
+          <section className="hero"><div className="verdict"><p>Guardado em metas</p><strong className="num">{formatMoney(saved)}</strong></div></section>
           <ul className="goals">
             {goals.map((g) => <GoalItem key={g.id} goal={g} onOpen={() => setOpenId(g.id)} />)}
           </ul>
@@ -58,7 +58,7 @@ function GoalItem({ goal, onOpen }: { goal: Goal; onOpen(): void }) {
   return (
     <li className={cx('panel goal', goal.archived && 'settled')}>
       <button onClick={onOpen}>
-        <span className="goal-title"><span className="cat-icon"><Icon size={18} strokeWidth={1.8} aria-hidden /></span>
+        <span className="goal-title"><span className="cat-icon"><Icon size={18} aria-hidden /></span>
           <span className="row-text"><strong>{goal.name}</strong><span><em>{goal.archived ? 'Arquivada' : GOAL_LABEL[goal.type]}</em></span></span>
           <span className="goal-percent num">{formatPercent(balance / goal.target)}</span></span>
         <Meter value={balance / goal.target} label={goal.name} tone={done ? 'good' : 'accent'} />

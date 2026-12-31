@@ -79,7 +79,7 @@ export function Overview() {
 
   return (
     <>
-      <PageHeader title="Visão geral"><MonthNav month={month} today={today} onChange={setMonth} /></PageHeader>
+      <PageHeader title="Visão geral" scope="all"><MonthNav month={month} today={today} onChange={setMonth} /></PageHeader>
 
       {isEmpty(ledger.db) ? (
         <Welcome />

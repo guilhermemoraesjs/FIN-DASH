@@ -76,7 +76,7 @@ export function Settings({ view }: { view: string }) {
           <section className="panel">
             <div className="panel-head"><h2>Aparência</h2></div>
             <Segmented<Theme> label="Aparência" value={theme} onChange={(t) => { setTheme(t); applyTheme(t); }}
-              options={[{ value: 'auto', label: 'Automática' }, { value: 'light', label: 'Clara' }, { value: 'dark', label: 'Escura' }]} />
+              options={[{ value: 'dark', label: 'Escura' }, { value: 'light', label: 'Clara' }, { value: 'auto', label: 'Automática' }]} />
           </section>
           <section className="panel">
             <div className="panel-head"><h2>Dados</h2></div>
