@@ -1,7 +1,7 @@
 import { initializeApp } from 'firebase/app';
 import {
-  browserLocalPersistence, browserPopupRedirectResolver, browserSessionPersistence, connectAuthEmulator,
-  GoogleAuthProvider, initializeAuth, onAuthStateChanged, setPersistence, signInWithCredential, signInWithPopup,
+  browserLocalPersistence, browserPopupRedirectResolver, connectAuthEmulator,
+  GoogleAuthProvider, initializeAuth, onAuthStateChanged, signInWithCredential, signInWithPopup,
   signOut, type User,
 } from 'firebase/auth';
 import {
@@ -26,7 +26,7 @@ const app = initializeApp({
 });
 
 const auth = initializeAuth(app, {
-  persistence: [browserLocalPersistence, browserSessionPersistence],
+  persistence: browserLocalPersistence,
   popupRedirectResolver: browserPopupRedirectResolver,
 });
 
@@ -39,14 +39,11 @@ if (EMULATED) {
   connectFirestoreEmulator(firestore, '127.0.0.1', 8080);
 }
 
+/** A base financeira da família: a mesma para os dois, em qualquer aparelho. */
 const HOUSEHOLD = ['households', 'gui-tati'] as const;
 export type { User };
 export const watchUser = (callback: (user: User | null) => void) => onAuthStateChanged(auth, callback);
 export const logout = () => signOut(auth);
-
-/** Em aparelho compartilhado, o login vale só para esta aba. Precisa vir antes do clique em entrar. */
-export const rememberLogin = (remember: boolean) =>
-  setPersistence(auth, remember ? browserLocalPersistence : browserSessionPersistence);
 
 export async function login(): Promise<void> {
   if (EMULATED) {

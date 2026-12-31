@@ -33,7 +33,7 @@ export class VaultClosed extends Error {
   }
 }
 
-/** Para aparelho compartilhado: só memória. */
+/** Só memória, para navegadores que não deixam guardar nada, como algumas janelas privadas. */
 export function createMemoryVault(): Vault {
   let owner: Owner | null = null;
   let db: Database | null = null;

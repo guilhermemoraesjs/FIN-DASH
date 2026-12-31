@@ -300,7 +300,7 @@ export class SyncStore implements Store {
   }
 
   async planRestore(backup: Database): Promise<RestorePlan> {
-    if (!this.durable) throw new Error('Para restaurar, saia e entre sem marcar “aparelho compartilhado”.');
+    if (!this.durable) throw new Error('A restauração precisa guardar o andamento, e este navegador não permite. Tente fora da janela privada.');
     const noNetwork = new Error('A restauração precisa de internet. Confira a conexão e tente de novo.');
     if (!(this.options.online?.() ?? true)) throw noNetwork;
     if (this.queue.length) throw new Error('Ainda há alterações não enviadas. Espere o envio ou resolva as pendências antes.');

@@ -230,25 +230,17 @@ await finish(async () => {
     await page.close();
   });
 
-  await step('aparelho compartilhado: nada em disco, e fechar a aba encerra o acesso', async () => {
+  await step('navegador que não deixa guardar nada: mesma base, avisa antes de fechar e envia', async () => {
     const context = await newContext();
-    const { page } = await enter('tati@example.com', { context, shared: true });
+    await context.addInitScript(() => { IDBFactory.prototype.open = () => { throw new DOMException('bloqueado', 'InvalidStateError'); }; });
+    const { page } = await enter('tati@example.com', { context });
     await go(page, 'saidas');
     await page.getByText('Feira livre').waitFor();
-    const disk = await page.evaluate(async () => {
-      const db = await new Promise((r) => { const q = indexedDB.open('fin-dash'); q.onsuccess = () => r(q.result); });
-      const rows = await Promise.all([...db.objectStoreNames].map((s) => new Promise((r) => { const q = db.transaction(s).objectStore(s).count(); q.onsuccess = () => r(q.result); })));
-      db.close();
-      return { rows, local: JSON.stringify({ ...localStorage }) };
-    });
-    assert.ok(disk.rows.every((n) => n === 0));
-    assert.ok(!disk.local.includes('tati@'));
-    await addExpense(page, 'Do hotel', '40');
-    await until(async () => Boolean(await entry('Do hotel')), 'envio em modo compartilhado');
-    await page.close();
-    const next = await openPage(context, 'tati@example.com');
-    await next.getByRole('button', { name: 'Entrar com Google' }).waitFor();
-    await shot(next, 'entrar');
+    await context.setOffline(true);
+    await addExpense(page, 'Janela privada', '40');
+    await page.getByText('Não feche esta aba antes de tudo ser enviado.').waitFor();
+    await context.setOffline(false);
+    await until(async () => Boolean(await entry('Janela privada')), 'envio só com memória');
     await context.close();
   });
 

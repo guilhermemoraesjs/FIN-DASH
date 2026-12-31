@@ -44,23 +44,30 @@ export async function openPage(context, email) {
   await page.goto(`${base}?email=${email}`);
   return page;
 }
-export async function enter(email, { shared = false, context } = {}) {
+export async function enter(email, { context } = {}) {
   context ??= await newContext();
   const page = await openPage(context, email);
-  if (shared) await page.getByRole('switch', { name: 'Aparelho compartilhado' }).check();
   await page.getByRole('button', { name: 'Entrar com Google' }).click();
   return { context, page };
 }
 export const dialog = (page) => page.getByRole('dialog');
 export const closed = (page) => dialog(page).waitFor({ state: 'detached' });
 
+/** No celular, entradas e saídas são abertas pelo botão +. */
+export const openNew = async (page, name) => {
+  const button = page.locator('.page-header').getByRole('button', { name });
+  const fab = page.locator('.fab');
+  await button.or(fab).filter({ visible: true }).first().waitFor();
+  await ((await button.isVisible()) ? button : fab).click();
+};
 export async function addExpense(page, name, amount, card) {
   await go(page, 'saidas');
-  await page.locator('.page-header').getByRole('button', { name: 'Nova despesa' }).click();
+  await openNew(page, 'Nova despesa');
   await dialog(page).getByLabel('Valor em reais').fill(amount);
   await dialog(page).getByLabel('Nome da despesa', { exact: true }).fill(name);
   await dialog(page).getByLabel('Categoria', { exact: true }).selectOption({ label: 'Mercado' });
   if (card) await dialog(page).getByLabel('Forma de pagamento').selectOption('credit');
+  if (typeof card === 'string') await dialog(page).getByLabel('Cartão', { exact: true }).selectOption({ label: card });
   await dialog(page).getByRole('button', { name: 'Adicionar' }).click();
   await closed(page);
 }

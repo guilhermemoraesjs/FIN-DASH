@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { createFirestoreRemote, findMember, login, logout, rememberLogin, watchUser, type User } from '../data/firebase';
+import { createFirestoreRemote, findMember, login, logout, watchUser, type User } from '../data/firebase';
 import { clearLeftovers } from '../data/leftovers';
 import { SyncStore } from '../data/sync';
-import { createDeviceVault, createMemoryVault } from '../data/vault';
+import { createDeviceVault, createMemoryVault, type Vault } from '../data/vault';
 import { today } from '../domain/dates';
 import type { PersonId } from '../domain/types';
-import { Switch } from '../ui/kit';
 import { App } from './App';
 import { AppProvider } from './state';
 
@@ -18,7 +17,6 @@ type Access =
   | { step: 'unclean' }
   | { step: 'ready'; me: PersonId; store: SyncStore };
 
-const SHARED = 'fin-dash:shared';
 const device = createDeviceVault();
 const channel = new BroadcastChannel('fin-dash');
 const lock = navigator.locks && (async <T,>(run: () => Promise<T>) => await navigator.locks.request('fin-dash', run) as T);
@@ -49,8 +47,7 @@ export function Gate() {
     const current = () => mine === turn.current && !leaving.current;
     setAccess({ step: 'loading' });
     store.current?.close();
-    const shared = sessionStorage.getItem(SHARED) === '1';
-    let vault = shared ? createMemoryVault() : device;
+    let vault: Vault = device;
     const owner = await vault.owner().catch(() => null);
     const known = owner?.uid === user.uid ? owner.person : null;
     let person: PersonId | null;
@@ -92,7 +89,6 @@ export function Gate() {
     let clean = true;
     await erase().catch(() => { clean = false; });
     await clearLeftovers().catch(() => { clean = false; });
-    sessionStorage.removeItem(SHARED);
     await logout().catch(() => {});
     channel.postMessage('left');
     if (clean) restart();
@@ -109,7 +105,7 @@ export function Gate() {
     });
     channel.onmessage = ({ data }) => {
       if (data === 'queue') void store.current?.reload();
-      if (data === 'left' && !leaving.current && store.current?.durable) {
+      if (data === 'left' && !leaving.current && store.current) {
         leaving.current = true;
         store.current.close();
         restart();
@@ -153,24 +149,15 @@ export function Gate() {
 }
 
 function Login() {
-  const [shared, setShared] = useState(false);
   const [error, setError] = useState('');
-  // Definido antes do clique: esperar depois dele faz o Safari bloquear a janela do Google.
-  useEffect(() => void rememberLogin(!shared).catch(() => {}), [shared]);
   const enter = () => {
     setError('');
-    if (shared) sessionStorage.setItem(SHARED, '1');
-    else sessionStorage.removeItem(SHARED);
     login().catch((e: Error) => setError(e.message));
   };
   return (
     <Splash>
       <p>As finanças do Gui e da Tati, em um só lugar.</p>
       <button className="btn primary" onClick={enter}>Entrar com Google</button>
-      <Switch label="Aparelho compartilhado" checked={shared} onChange={setShared} />
-      <p className="field-hint">{shared
-        ? 'Nada fica guardado aqui, e o acesso termina ao fechar esta aba. Sem internet, não feche antes de enviar.'
-        : 'Marque se outras pessoas usam este navegador.'}</p>
       {error && <p className="field-error" role="alert">{error}</p>}
     </Splash>
   );

@@ -53,7 +53,8 @@ Quem define se é produção, prévia ou desenvolvimento é a Vercel, na compila
 
 - Uma cópia dos dados e a fila de envio, em IndexedDB (`vault.ts`). O cache do Firestore fica só na memória.
 - **Sair**, trocar de conta ou perder o acesso apaga tudo, em todas as abas. Sair avisa se algo ainda não foi enviado.
-- **Aparelho compartilhado**, na tela de entrada, não guarda nada em disco e encerra o acesso ao fechar a aba.
+- A entrada é igual em todo aparelho, e a base é uma só (`households/gui-tati`). A cópia local só adianta a abertura e o uso sem internet.
+- Navegador que não deixa guardar nada, como algumas janelas privadas: funciona só na memória, avisa para não fechar antes do envio e não restaura backup.
 - Quem perde o acesso enquanto o aparelho está sem internet ainda vê a cópia local até a próxima conexão.
 
 ## Backup
