@@ -1,5 +1,23 @@
 [
   {
+    "version": "1.1",
+    "date": null,
+    "title": "Hoje, a central do dia",
+    "news": [
+      "Nova aba Hoje, a primeira do app: contas atrasadas, de hoje e de amanhã, com há quantos dias cada uma venceu.",
+      "Dinheiro recebido, compromissos restantes e quanto fica disponível depois de pagar tudo.",
+      "Entradas dos próximos 15 dias e as que passaram da data sem recebimento.",
+      "Até três avisos sobre o que merece atenção, como fatura próxima ou muitas contas no mesmo dia.",
+      "Resumo do mês de cada um: entradas, despesas, o que falta pagar e o que foi guardado."
+    ],
+    "improvements": [
+      "O dia agora é sempre o de Brasília, mesmo com o aparelho em outro fuso.",
+      "Na virada do mês, o app aberto passa sozinho para o mês novo.",
+      "No celular, a Visão geral fica em Mais."
+    ],
+    "fixes": []
+  },
+  {
     "version": "1.0",
     "date": null,
     "title": "O novo FIN-DASH",

@@ -48,14 +48,14 @@ try {
     await page.locator('.sidebar').getByRole('link', { name: /Configurações/ }).click();
     await page.getByRole('heading', { name: 'Novidades da atualização' }).waitFor();
     await page.getByText(new RegExp(`FIN-DASH v${version}, publicada em \\d{2}/\\d{2}/\\d{4}`)).waitFor();
-    await page.getByText('Novas funções').waitFor();
+    await page.getByRole('heading', { name: 'Novas funções' }).waitFor();
     if (shots) { await page.waitForTimeout(400); await page.screenshot({ path: `${shots}/novidades.png`, fullPage: true }); }
     assert.equal(await dot(page).count(), 0);
     await page.reload();
     await page.locator('h1').waitFor();
     assert.equal(await dot(page).count(), 0);
     await page.getByRole('button', { name: 'Ocultar' }).click();
-    assert.equal(await page.getByText('Novas funções').count(), 0);
+    assert.equal(await page.getByRole('heading', { name: 'Novas funções' }).count(), 0);
     // O registro é por pessoa.
     assert.deepEqual(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.includes('novidades'))), ['fin-dash:novidades:gui']);
     await context.close();

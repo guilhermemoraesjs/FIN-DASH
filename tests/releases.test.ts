@@ -20,7 +20,7 @@ describe('histórico', () => {
   });
   it.each<[string, Release[]]>([
     ['vazia', []], ['fora de ordem', [release('1.0', null), release('1.1')]], ['repetida', [release('1.0', null), release('1.0')]],
-    ['anterior sem data', [release('1.1', null), release('1.0', null)]], ['sem mudanças', [release('1.0', null, { news: [] })]],
+    ['sem mudanças', [release('1.0', null, { news: [] })]],
     ['número estranho', [release('v1', null)]], ['data estranha', [release('1.0', '01/01/2027')]],
   ])('recusa lista %s', (_name, bad) => expect(releaseProblems(bad)).not.toEqual([]));
   it('o que já foi publicado não some nem muda; só ganha a data', () => {
@@ -28,6 +28,11 @@ describe('histórico', () => {
     expect(publishingProblems(published, list, true)).toEqual([]);
     expect(publishingProblems(published, [release('1.1', null)], true)).toHaveLength(1);
     expect(publishingProblems(published, [release('1.1', null), release('1.0', '2027-01-01', { title: 'Outro' })], true)).toHaveLength(1);
+  });
+  it('só publica depois que a anterior tiver a data em que foi ao ar', () => {
+    const next = [release('1.1', null), release('1.0', null)];
+    expect(releaseProblems(next)).toEqual([]);
+    expect(publishingProblems([release('1.0', null)], next, true)).toHaveLength(1);
   });
   it('app alterado exige número novo; documentação, não', () => {
     const published = [release('1.0', null)];

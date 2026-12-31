@@ -4,7 +4,7 @@ import data from './releases.json' with { type: 'json' };
 export interface Release {
   /** "1.0", "1.1", "2.0". */
   version: string;
-  /** Dia em que entrou em produção. null só na mais recente: a data vem da própria publicação. */
+  /** Dia em que entrou em produção. null enquanto não foi publicada; na mais recente, a data vem da própria publicação. */
   date: string | null;
   title: string;
   news: string[];
@@ -56,7 +56,6 @@ export function releaseProblems(list: readonly Release[]): string[] {
     if (!items.length) say('sem nenhuma mudança descrita');
     if (items.some((t) => !t.trim())) say('há uma mudança em branco');
     if (r.date !== null && !/^\d{4}-\d{2}-\d{2}$/.test(r.date)) say('data inválida');
-    if (r.date === null && i > 0) say('versão anterior sem a data em que foi publicada');
   });
   return problems;
 }
@@ -64,6 +63,8 @@ export function releaseProblems(list: readonly Release[]): string[] {
 /** Compara com a lista já publicada: histórico permanente e número novo quando o app muda. */
 export function publishingProblems(published: readonly Release[], next: readonly Release[], appChanged: boolean): string[] {
   const problems = releaseProblems(next);
+  // Em desenvolvimento a anterior pode ainda não estar no ar; para publicar, não.
+  for (const r of next.slice(1)) if (r.date === null) problems.push(`v${r.version}: falta a data em que foi publicada. Rode: npm run versao -- datar`);
   const text = ({ date: _date, ...r }: Release) => JSON.stringify(r);
   for (const old of published) {
     const kept = next.find((r) => r.version === old.version);
