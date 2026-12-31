@@ -5,7 +5,8 @@ import {
 } from '../domain/merge';
 import type { CollectionName, Database, Doc, Entry, PersonId } from '../domain/types';
 import type { Remote, RestoreMarker, Tx } from './remote';
-import { packLots, planRestore, type RestoreJournal, type RestorePlan } from './restore';
+import { isArchivable } from '../domain/archive';
+import { keptOnUndo, packLots, planRestore, type RestoreJournal, type RestorePlan } from './restore';
 import type { RestoreOutcome, Snapshot, Store, SyncState } from './store';
 import { VaultClosed, type Vault } from './vault';
 
@@ -282,7 +283,7 @@ export class SyncStore implements Store {
       if (!remote.isRefusal(error)) throw error;
       return {
         kind: 'rejected', differences: [], canForce: true,
-        message: 'O servidor recusou esta alteração. O cartão, a conta ou a meta pode ter sido apagado.',
+        message: 'O servidor recusou esta alteração. O cartão, a conta, a categoria ou a meta pode não existir mais.',
       };
     }
   }
@@ -396,10 +397,17 @@ export class SyncStore implements Store {
       // Desfazer vale mais que registrar o andamento: segue mesmo se o aparelho não conseguir guardar.
       const track = (next: RestoreJournal | null) => this.track(next).catch(() => {});
       await track({ ...journal, mode: 'undo' });
+      const inUse = keptOnUndo(await this.options.remote.readAll(), journal.lots.flat());
+      // As regras só deixam remover um cadastro enquanto o aviso de restauração existe.
+      if (journal.lots.flat().some((p) => !p.before && isArchivable(p.collection))) {
+        await this.persistently(() => this.options.remote.transact(async (tx) => {
+          if (!await tx.getMarker()) tx.setMarker({ id: 'restore', by: journal.by, startedAt: journal.startedAt });
+        }));
+      }
       // Inclui o lote que falhou: a gravação pode ter chegado mesmo com erro na resposta.
       for (let i = Math.min(journal.done, journal.lots.length - 1); i >= 0; i--) {
         await this.persistently(async () => {
-          kept += await this.undoLot(journal.lots[i], i === 0);
+          kept += await this.undoLot(journal.lots[i], i === 0, inUse);
         });
         await track({ ...journal, mode: 'undo', done: Math.max(0, i - 1) });
       }
@@ -411,14 +419,14 @@ export class SyncStore implements Store {
   }
 
   /** Volta ao que era. O que a outra pessoa mudou depois disso fica como está. */
-  private undoLot(lot: Part[], last: boolean): Promise<number> {
+  private undoLot(lot: Part[], last: boolean, inUse: Set<string>): Promise<number> {
     return this.options.remote.transact(async (tx) => {
       const [lookup, marker] = await Promise.all([readParts(tx, lot), tx.getMarker()]);
       let kept = 0;
       for (const part of [...lot].reverse()) {
         const stored = lookup(part.collection, part.id);
         if (same(stored, part.before)) continue;
-        if (same(stored, part.after)) tx.write(part.collection, part.id, part.before, stored);
+        if (same(stored, part.after) && !inUse.has(pathOf(part))) tx.write(part.collection, part.id, part.before, stored);
         else kept++;
       }
       if (last && marker) tx.setMarker(null);

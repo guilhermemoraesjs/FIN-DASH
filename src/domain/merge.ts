@@ -1,3 +1,4 @@
+import { isArchivable, setArchived } from './archive';
 import { projectEntry } from './ledger';
 import { invalidField } from './schema';
 import { DEFAULT_CATEGORIES } from './seed';
@@ -99,8 +100,12 @@ export function toChange(db: Database, ops: Op[], label: string): Change {
 export const newChange = (label: string, parts: Part[]): Change =>
   ({ id: crypto.randomUUID(), at: new Date().toISOString(), label, parts });
 
+/** Desfazer a criação de um cadastro o arquiva: outro aparelho pode já ter usado. */
+const undone = (p: Part): Doc | null =>
+  p.before ?? (p.after && isArchivable(p.collection) ? p.base ?? setArchived(p.after, true) : null);
+
 export const invert = (change: Change): Change => newChange('Desfazer', change.parts.map((p) => (
-  { ...p, before: p.after, after: p.before, base: p.after })));
+  { ...p, before: p.after, after: undone(p), base: p.after })));
 
 /** Campos que só fazem sentido juntos: nunca mistura metade de um lado com metade do outro. */
 function groupOf(collection: CollectionName, field: string, docs: Doc[]): string {

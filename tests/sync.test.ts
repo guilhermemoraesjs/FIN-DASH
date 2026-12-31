@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
-  changeCycle, contribute, createEntry, deleteEntry, deleteGoal, draftFrom, payInvoice, setSettled, updateEntry,
+  changeCycle, contribute, createEntry, deleteEntry, draftFrom, payInvoice, setSettled, updateEntry,
 } from '../src/domain/commands';
 import { exportBackup, parseBackup } from '../src/domain/backup';
 import { findProblems } from '../src/domain/schema';
 import { same } from '../src/domain/merge';
-import type { Entry } from '../src/domain/types';
+import type { Account, Entry, Op } from '../src/domain/types';
+import { setArchived } from '../src/domain/archive';
 import { Device, FakeServer, pair, tick } from './fakes';
 import { card, expense, fullDatabase, goal, income } from './helpers';
 
@@ -267,17 +268,54 @@ describe('pagamentos simultâneos', () => {
     expect(server.db.contributions).toHaveLength(1);
     expect(tati.seen.problems[0].problem!.kind).toBe('check');
   });
-  it('apagar meta ou cartão que o outro acabou de usar avisa', async () => {
-    const { server, gui, tati } = await pair({ goals: [goal] });
+});
+
+describe('arquivar com os dois usando', () => {
+  const archive = (d: Device, collection: 'cards' | 'goals' | 'accounts') =>
+    d.run((l) => [{ type: 'set', collection, doc: setArchived(l.db[collection][0], true) } as Op]);
+
+  it('cartão arquivado por um enquanto o outro, sem internet, compra nele: nada se perde', async () => {
+    const { server, gui, tati, settle } = await pair();
     tati.disconnect();
-    tati.run((l) => deleteGoal(goal, l));
-    tati.run(() => [{ type: 'delete', collection: 'cards', id: 'nu' }]);
-    gui.run((l) => contribute(goal, { amount: 100, date: '2026-07-10', month: null, person: 'gui' }, l));
-    gui.run((l) => createEntry(expense(credit), l));
+    tati.run((l) => createEntry(expense(credit), l));
+    archive(gui, 'cards');
     await gui.idle();
     await tati.connect();
-    expect([server.db.goals.length, server.db.cards.length]).toEqual([1, 1]);
-    expect(tati.seen.problems.map((p) => p.problem!.canForce)).toEqual([true, false]);
+    await settle();
+    expect(server.db.cards[0].active).toBe(false);
+    expect(gui.ledger.invoice('nu', '2026-07')!.total).toBe(10000);
+    expect(tati.seen.problems).toEqual([]);
+  });
+  it('arquivar e mudar o limite ao mesmo tempo: ficam os dois', async () => {
+    const { server, gui, tati, settle } = await pair();
+    tati.disconnect();
+    archive(tati, 'cards');
+    gui.run((l) => [{ type: 'set', collection: 'cards', doc: { ...l.db.cards[0], limit: 777 } }]);
+    await gui.idle();
+    await tati.connect();
+    await settle();
+    expect(server.db.cards[0]).toMatchObject({ active: false, limit: 777 });
+  });
+  it('desfazer a criação de um cadastro arquiva, mesmo se o outro já usou', async () => {
+    const { server, gui, tati, settle } = await pair();
+    const account: Account = { id: 'nova', name: 'Nova', institution: '', type: 'cash', person: 'gui', active: true };
+    const created = gui.run(() => [{ type: 'set', collection: 'accounts', doc: account }]);
+    await settle();
+    tati.run((l) => createEntry(expense({ accountId: 'nova' }), l));
+    gui.undo(created);
+    await settle();
+    expect(server.db.accounts).toEqual([{ ...account, active: false }]);
+    expect(findProblems(server.db as never)).toEqual([]);
+  });
+  it('desfazer a mudança de uma categoria inicial devolve a original', async () => {
+    const { server, gui, settle } = await pair();
+    const original = gui.ledger.category('exp-lazer')!;
+    const change = gui.run(() => [{ type: 'set', collection: 'categories', doc: setArchived(original, true) }]);
+    await settle();
+    expect(gui.ledger.category('exp-lazer')!.active).toBe(false);
+    gui.undo(change);
+    await settle();
+    expect(server.db.categories).toEqual([original]);
   });
 });
 
@@ -425,6 +463,24 @@ describe('restauração', () => {
     await tati.idle();
     expect(await gui.store.restore(plan)).toMatchObject({ result: 'undone', reason: expect.stringMatching(/alterado/) });
     expect(server.db.accounts[0].name).toBe('Nome da Tati');
+  });
+  it('desfazer não apaga o cadastro restaurado que a Tati já usou', async () => {
+    const { server, gui, tati, backup } = await world();
+    const plan = await gui.store.planRestore(backup);
+    const first = gui.commits;
+    gui.fail = (n) => (n > first ? 'before' : null);
+    expect(await gui.store.restore(plan)).toMatchObject({ result: 'stopped' });
+    // Uma despesa nova na categoria e uma retirada na meta que só existem por causa da restauração.
+    tati.run((l) => createEntry(expense({ description: 'Veterinário', categoryId: 'k' }), l));
+    tati.run((l) => contribute(l.db.goals[0], { amount: 100, date: '2026-07-10', month: null, person: 'tati' }, l));
+    await tati.idle();
+    gui.fail = () => null;
+    expect(await gui.store.finishRestore('undo')).toMatchObject({ result: 'undone', kept: 2 });
+    expect(server.db.categories.map((c) => c.id)).toEqual(['k']);
+    expect(server.db.goals.map((g) => g.id)).toEqual(['g']);
+    expect(server.db.entries.map((e) => e.description)).toEqual(['Veterinário']);
+    expect(server.db.cards).toEqual([]);
+    expect([findProblems(server.db as never), server.marker]).toEqual([[], null]);
   });
   it('recusa começar sem internet ou com alterações por enviar', async () => {
     const { gui, backup } = await world();

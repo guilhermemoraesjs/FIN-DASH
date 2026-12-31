@@ -1,3 +1,4 @@
+import { isArchived } from './archive';
 import { invoiceMonthFor, openInvoiceMonth } from './cards';
 import { addMonths, dayOf, isDate, isMonth, monthOf, monthsBetween, type ISODate, type Month } from './dates';
 import { projectEntry, type Invoice, type Ledger } from './ledger';
@@ -38,8 +39,14 @@ const yearOf = (date: ISODate) => Number(date.slice(0, 4));
 const newId = () => crypto.randomUUID();
 const nowISO = () => new Date().toISOString();
 
-/** `original` é a data que o lançamento já tinha: uma parcela distante continua editável. */
-export function validateDraft(draft: EntryDraft, ledger: Ledger, original?: ISODate): Errors {
+/** O que o lançamento já usava antes da edição. */
+type Original = Pick<Occurrence, 'date' | 'cardId' | 'accountId' | 'categoryId'>;
+
+/**
+ * Cadastro arquivado só vale para o lançamento que já o usava. Do mesmo modo, uma parcela
+ * distante continua editável na data que tinha.
+ */
+export function validateDraft(draft: EntryDraft, ledger: Ledger, original?: Original): Errors {
   const errors: Errors = {};
   const isExpense = draft.kind === 'expense';
   if (!draft.description.trim()) errors.description = 'Dê um nome ao lançamento.';
@@ -47,17 +54,24 @@ export function validateDraft(draft: EntryDraft, ledger: Ledger, original?: ISOD
   if (!Number.isSafeInteger(draft.amount) || draft.amount <= 0) errors.amount = 'Informe um valor maior que zero.';
   else if (draft.amount > MAX_AMOUNT) errors.amount = 'Valor alto demais. Confira os números.';
   if (!isDate(draft.date)) errors.date = 'Informe uma data válida.';
-  else if (yearOf(draft.date) > Math.max(yearOf(ledger.today) + MAX_YEARS_AHEAD, original ? yearOf(original) : 0)) {
+  else if (yearOf(draft.date) > Math.max(yearOf(ledger.today) + MAX_YEARS_AHEAD, original ? yearOf(original.date) : 0)) {
     errors.date = 'Essa data está longe demais. Confira o ano.';
   }
-  if (ledger.category(draft.categoryId)?.kind !== draft.kind) {
-    errors.categoryId = isExpense ? 'Escolha uma categoria.' : 'Escolha uma fonte.';
+  const category = ledger.category(draft.categoryId);
+  if (category?.kind !== draft.kind) errors.categoryId = isExpense ? 'Escolha uma categoria.' : 'Escolha uma fonte.';
+  else if (isArchived(category) && category.id !== original?.categoryId) errors.categoryId = `${category.name} está arquivada. Escolha outra.`;
+  if (draft.accountId && !usesCard(draft)) {
+    const account = ledger.account(draft.accountId);
+    if (!account) errors.accountId = 'Escolha uma conta da lista.';
+    else if (isArchived(account) && account.id !== original?.accountId) errors.accountId = `${account.name} está arquivada. Escolha outra.`;
   }
   if (isExpense) {
     if (!draft.nature) errors.nature = 'Escolha o tipo da despesa.';
     if (!draft.method) errors.method = 'Escolha a forma de pagamento.';
     if (draft.method === 'credit') {
-      if (!ledger.card(draft.cardId)) errors.cardId = 'Escolha o cartão usado.';
+      const card = ledger.card(draft.cardId);
+      if (!card) errors.cardId = 'Escolha o cartão usado.';
+      else if (isArchived(card) && card.id !== original?.cardId) errors.cardId = `${card.name} está arquivado. Escolha outro.`;
       if (!errors.date && draft.invoiceMonth) {
         const distance = isMonth(draft.invoiceMonth)
           ? monthsBetween(monthOf(draft.date), draft.invoiceMonth) : NaN;
@@ -88,7 +102,7 @@ export function validateDraft(draft: EntryDraft, ledger: Ledger, original?: ISOD
   return errors;
 }
 
-function assertValid(draft: EntryDraft, ledger: Ledger, original?: ISODate) {
+function assertValid(draft: EntryDraft, ledger: Ledger, original?: Original) {
   const errors = validateDraft(draft, ledger, original);
   if (Object.keys(errors).length) throw new ValidationError(errors);
 }
@@ -180,7 +194,7 @@ const storedFrom = (ledger: Ledger, seriesId: string, index: number) =>
   ledger.db.entries.filter((e) => e.seriesId === seriesId && e.index !== null && e.index >= index);
 
 export function updateEntry(item: Occurrence, draft: EntryDraft, scope: Scope, ledger: Ledger): Op[] {
-  assertValid({ ...draft, repeat: item.seriesId ? 'none' : draft.repeat }, ledger, item.date);
+  assertValid({ ...draft, repeat: item.seriesId ? 'none' : draft.repeat }, ledger, item);
   const series = ledger.series(item.seriesId);
 
   if (!series || item.index === null) {
@@ -299,6 +313,7 @@ export function contribute(
   const { amount, date, month, person } = input;
   if (!Number.isSafeInteger(amount) || amount === 0) throw new Error('Informe um valor maior que zero.');
   if (!isDate(date)) throw new Error('Informe uma data válida.');
+  if (amount > 0 && goal.archived) throw new Error('Esta meta está arquivada. Desarquive para guardar mais.');
   if (amount < 0 && -amount > ledger.goalBalance(goal)) {
     throw new Error(`Só há ${formatMoney(ledger.goalBalance(goal))} guardados nesta meta.`);
   }
@@ -317,15 +332,6 @@ export function deleteContribution(contribution: Contribution, goal: Goal, ledge
     throw new Error('Esse valor já foi retirado da meta. Apague a retirada primeiro.');
   }
   return [{ type: 'delete', collection: 'contributions', id: contribution.id }];
-}
-
-export function deleteGoal(goal: Goal, ledger: Ledger): Op[] {
-  return [
-    { type: 'delete', collection: 'goals', id: goal.id },
-    ...ledger.db.contributions
-      .filter((c) => c.goalId === goal.id)
-      .map((c): Op => ({ type: 'delete', collection: 'contributions', id: c.id })),
-  ];
 }
 
 /** Rascunho preenchido a partir de um lançamento existente. */

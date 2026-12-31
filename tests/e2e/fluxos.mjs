@@ -228,6 +228,67 @@ try {
     await page.locator('.plans button', { hasText: 'Aspirador' }).waitFor();
   });
 
+  await step('arquivar cartão, conta, categoria e meta tira das opções e mantém o histórico', async () => {
+    const archive = async (path, open, name) => {
+      await go(path);
+      await open();
+      assert.equal(await dialog.getByRole('button', { name: 'Apagar', exact: true }).count(), 0);
+      await dialog.getByRole('button', { name: 'Arquivar' }).click();
+      if (path === 'metas') {
+        // Volta ao painel da meta, que só aceita retirada.
+        await dialog.getByText('Meta arquivada.').waitFor();
+        assert.equal(await dialog.getByRole('button', { name: 'Guardar' }).count(), 0);
+        if (shots) { await page.waitForTimeout(400); await page.screenshot({ path: `${shots}/meta-arquivada.png` }); }
+        await page.keyboard.press('Escape');
+      }
+      await closed();
+      await page.getByText(/Arquivad[ao]/).first().waitFor();
+      if (shots) await page.screenshot({ path: `${shots}/arquivar-${name}.png`, fullPage: true });
+    };
+    await go('saidas');
+    const totals = await text('.totals');
+    await go('cartoes');
+    const card = await page.locator('.credit-card strong').first().innerText();
+    const cardPage = (await page.locator('.credit-card').first().getAttribute('href')).slice(2);
+    await go(cardPage);
+    const invoice = await text('.invoice-head');
+    await archive(cardPage, () => page.getByRole('button', { name: 'Editar cartão' }).click(), 'cartao');
+    assert.equal(await text('.invoice-head'), invoice);
+    await archive('cartoes/contas', () => page.locator('.row-main').first().click(), 'conta');
+    const account = await page.locator('.row.settled strong').first().innerText();
+    await archive('config', () => page.locator('.row-main', { hasText: 'Mercado' }).click(), 'categoria');
+    await archive('metas', async () => { await page.locator('.goal button').first().click(); await dialog.getByRole('button', { name: 'Editar meta' }).click(); }, 'meta');
+
+    await go('saidas');
+    assert.equal(await text('.totals'), totals);
+    await page.locator('.page-header').getByRole('button', { name: 'Nova despesa' }).click();
+    const options = async (label) => dialog.getByLabel(label, { exact: true }).locator('option').allInnerTexts();
+    assert.ok(!(await options('Categoria')).some((o) => o.includes('Mercado')));
+    assert.equal(await dialog.locator('option', { hasText: account }).count(), 0);
+    await dialog.getByLabel('Forma de pagamento').selectOption('credit');
+    const left = await options('Cartão');
+    assert.ok(left.length > 1 && !left.some((o) => o.includes(card)), left.join());
+    await page.keyboard.press('Escape');
+    await closed();
+    await go('planejamento');
+    assert.equal(await page.getByRole('button', { name: 'Guardar', exact: true }).count(), 0);
+
+    // Desarquivar devolve tudo como era.
+    await go('config');
+    await page.locator('.row-main', { hasText: 'Mercado' }).click();
+    await dialog.getByRole('button', { name: 'Desarquivar' }).click();
+    await closed();
+    await go(cardPage);
+    await page.getByRole('button', { name: 'Editar cartão' }).click();
+    await dialog.getByRole('button', { name: 'Desarquivar' }).click();
+    await closed();
+    await go('cartoes/contas');
+    await page.locator('.row.settled .row-main').first().click();
+    if (shots) { await page.waitForTimeout(400); await page.screenshot({ path: `${shots}/desarquivar.png` }); }
+    await dialog.getByRole('button', { name: 'Desarquivar' }).click();
+    await closed();
+  });
+
   const state = await context.storageState();
   await context.close();
 

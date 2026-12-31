@@ -349,7 +349,17 @@ export class Ledger {
     return { received, paid };
   }
 
-  /** Quantos registros dependem de um cadastro; se houver, ele só pode ser desativado. */
+  /** Repetições e parcelamentos que ainda vão gerar lançamentos com este cadastro. */
+  ongoing(field: 'cardId' | 'accountId' | 'categoryId', id: string): number {
+    const now = monthOf(this.today);
+    return this.db.series.filter((s) => {
+      const last = s.revisions[s.revisions.length - 1];
+      return last[field] === id && (s.endIndex === null ||
+        (s.endIndex > s.firstIndex && entryMonth(projectEntry(s, s.endIndex - 1)) >= now));
+    }).length;
+  }
+
+  /** Quantos registros dependem de um cadastro. */
   references(field: 'cardId' | 'accountId' | 'categoryId', id: string): number {
     return (
       this.db.entries.filter((e) => e[field] === id).length +

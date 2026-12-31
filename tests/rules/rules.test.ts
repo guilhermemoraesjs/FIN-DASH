@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { RAW_COLLECTIONS, toRaw, type RawDoc, type RawWrite } from '../../src/data/docs';
 import { packLots, planRestore } from '../../src/data/restore';
 import { createEntry, deleteEntry, draftFrom, setSettled, updateEntry } from '../../src/domain/commands';
+import { DEFAULT_CATEGORIES } from '../../src/domain/seed';
 import { emptyDatabase } from '../../src/domain/types';
 import { expense, fullDatabase, income, Sim } from '../helpers';
 
@@ -91,7 +92,7 @@ it('perder o cadastro corta o acesso na hora', async () => {
 });
 
 it('aceita tudo que o app grava, nos lotes em que ele grava', async () => {
-  const extra = new Sim('2026-07-10', { accounts: fullDatabase().accounts });
+  const extra = new Sim('2026-07-10', { accounts: fullDatabase().accounts.map((a) => ({ ...a, active: true })) });
   const many = Array.from({ length: 900 }, () => createEntry(expense({ accountId: 'c' }), extra.ledger)[0]);
   const all = fullDatabase();
   many.forEach((op) => { if (op.type === 'set' && op.collection === 'entries') all.entries.push(op.doc); });
@@ -112,7 +113,8 @@ it('aceita tudo que o app grava, nos lotes em que ele grava', async () => {
 it('nada do que o app consegue criar é recusado pelas regras', async () => {
   let seed = 5;
   const pick = <T,>(...options: T[]): T => { seed = (seed * 1103515245 + 12345) % 2147483648; return options[Math.floor(seed / 65536) % options.length]; };
-  const { cards, accounts, goals, categories } = fullDatabase();
+  const { cards, goals, categories, ...full } = fullDatabase();
+  const accounts = full.accounts.map((a) => ({ ...a, active: true }));
   const sim = new Sim('2026-07-10', { cards, accounts, goals, categories });
   for (let i = 0; i < 160; i++) {
     const month = pick('2026-06', '2026-07', '2026-08', '2026-12', '2027-02');
@@ -163,13 +165,15 @@ describe('dados inválidos são recusados', () => {
       'dia zero': { date: '2026-07-00' }, 'mês 13': { date: '2026-13-01' }, 'ano 2206': { date: '2206-07-10' }, 'data brasileira': { date: '10/07/2026' },
       'recebido em data inexistente': { settledOn: '2026-06-31' }, 'recebido sem data': { settledOn: null },
       'sem descrição': { description: '' }, 'descrição em branco': { description: '   ' }, 'descrição enorme': { description: 'x'.repeat(101) },
-      'pessoa estranha': { person: 'x' }, 'conta inexistente': { accountId: 'nada' }, 'conta com caminho': { accountId: 'a/b' },
+      'pessoa estranha': { person: 'x' }, 'categoria inexistente': { categoryId: 'nada' }, 'categoria com nome parecido': { categoryId: 'inc-extraa' },
+      'categoria de despesa em uma entrada': { categoryId: 'exp-lazer' }, 'categoria própria de outro tipo': { categoryId: 'k' }, 'categoria com caminho': { categoryId: 'a/b' },
+      'categoria vazia': { categoryId: null }, 'conta inexistente': { accountId: 'nada' }, 'conta com caminho': { accountId: 'a/b' },
       'cartão inexistente': { ...onCard, cardId: 'nada' }, 'compra no cartão paga sozinha': { ...onCard, settled: true, settledOn: '2026-07-10' },
       'cartão sem fatura': { ...onCard, invoiceMonth: null }, 'cartão sem ser crédito': { cardId: 'nu' },
       'campo desconhecido': { extra: 1 }, 'apagado e recebido': { skipped: true }, 'mês de repetição com id trocado': { seriesId: 's', index: 1 },
     }],
     ['revisions', () => sample('revisions', (d) => d.cardId !== null), {
-      'valor negativo': { amount: -5 }, 'cartão inexistente': { cardId: 'nada' }, 'dia 32': { day: 32 }, 'sem fatura': { invoiceMonth: null },
+      'valor negativo': { amount: -5 }, 'cartão inexistente': { cardId: 'nada' }, 'categoria inexistente': { categoryId: 'nada' }, 'categoria de entrada': { categoryId: 'inc-extra' }, 'dia 32': { day: 32 }, 'sem fatura': { invoiceMonth: null },
     }],
     ['series', () => sample('series', (d) => d.mode === 'installments'), {
       'intervalo quebrado': { intervalMonths: 0.5 }, 'uma parcela': { installments: 1 }, 'sem revisões': { froms: [] }, 'mês inválido': { startMonth: '2026-13' },
@@ -179,7 +183,7 @@ describe('dados inválidos são recusados', () => {
       'histórico inválido': { past: [{ until: '2026-07', closingDay: 0, dueDay: 5 }] },
     }],
     ['accounts', () => sample('accounts'), { 'tipo estranho': { type: 'x' }, 'sem nome': { name: '' }, 'ativa em texto': { active: 'sim' } }],
-    ['categories', () => sample('categories'), { 'sem nome': { name: ' ' }, 'tipo estranho': { kind: 'x' } }],
+    ['categories', () => sample('categories'), { 'sem nome': { name: ' ' }, 'tipo estranho': { kind: 'x' }, 'troca de tipo': { kind: 'income' } }],
     ['payments', () => sample('payments'), {
       'cartão inexistente': { cardId: 'nada' }, 'conta inexistente': { accountId: 'nada' }, 'data inexistente': { date: '2026-02-30' }, 'valor zero': { amount: 0 },
     }],
@@ -207,6 +211,25 @@ describe('dados inválidos são recusados', () => {
     await assertSucceeds(save('entries', { ...plain(), date: '2000-02-29' }));
     await assertFails(save('entries', { ...plain(), date: '2030-02-29' }));
   });
+  it('categorias iniciais: todas aceitas sem documento, só no próprio tipo', async () => {
+    const spend = { kind: 'expense', nature: 'fixed', method: 'pix', cardId: null, accountId: null, invoiceMonth: null, settled: false, settledOn: null };
+    const earn = { ...spend, kind: 'income', nature: null, method: null };
+    await Promise.all(DEFAULT_CATEGORIES.map(async (c) => {
+      const [right, wrong] = c.kind === 'income' ? [earn, spend] : [spend, earn];
+      await assertSucceeds(save('entries', { ...plain(), ...right, id: `ok-${c.id}`, categoryId: c.id }));
+      await assertFails(save('entries', { ...plain(), ...wrong, id: `no-${c.id}`, categoryId: c.id }));
+      await assertFails(save('categories', { ...c, kind: c.kind === 'income' ? 'expense' : 'income' } as unknown as RawDoc));
+    }));
+  });
+  it('categoria arquivada continua valendo para quem a usa, e pode nascer junto com o lançamento', async () => {
+    await assertSucceeds(save('categories', { ...sample('categories'), active: false }));
+    await assertSucceeds(save('entries', { ...plain(), ...onCard, id: 'pets', categoryId: 'k' }));
+    const db = gui();
+    const batch = writeBatch(db);
+    batch.set(doc(db, `${HOUSE}/categories/nova`), { ...sample('categories'), id: 'nova' });
+    batch.set(doc(db, `${HOUSE}/entries/nova`), { ...plain(), ...onCard, id: 'nova', categoryId: 'nova' });
+    await assertSucceeds(batch.commit());
+  });
   it('cartão e compra podem nascer juntos', async () => {
     const db = gui();
     const batch = writeBatch(db);
@@ -214,4 +237,25 @@ describe('dados inválidos são recusados', () => {
     batch.set(doc(db, `${HOUSE}/entries/junto`), { ...plain(), ...onCard, cardId: 'junto', id: 'junto', categoryId: 'exp-lazer' });
     await assertSucceeds(batch.commit());
   });
+});
+
+it('cadastros não podem ser apagados, só arquivados; lançamentos podem', async () => {
+  const db = gui();
+  const marker = doc(db, `${HOUSE}/control/restore`);
+  const at = (name: string) => doc(db, `${HOUSE}/${name}/apagar`);
+  const names = ['cards', 'accounts', 'categories', 'goals'];
+  for (const name of [...names, 'entries']) await assertSucceeds(setDoc(at(name), { ...sample(name, (d) => !d.seriesId), id: 'apagar' }));
+  await assertSucceeds(deleteDoc(marker));
+  for (const name of names) {
+    await assertFails(deleteDoc(at(name)));
+    await assertSucceeds(updateDoc(at(name), name === 'goals' ? { archived: true } : { active: false }));
+  }
+  await assertSucceeds(deleteDoc(at('entries')));
+  // Criar o aviso no mesmo pacote não abre a exceção.
+  const batch = writeBatch(db);
+  batch.set(marker, { id: 'restore', by: 'gui', startedAt: 'x' });
+  batch.delete(at('cards'));
+  await assertFails(batch.commit());
+  await assertSucceeds(setDoc(marker, { id: 'restore', by: 'gui', startedAt: 'x' }));
+  for (const name of names) await assertSucceeds(deleteDoc(at(name)));
 });

@@ -7,8 +7,10 @@ import {
 import { addMonths, isDate, monthRange } from '../src/domain/dates';
 import { parseMoney } from '../src/domain/money';
 import { buildReport, findAdjustments } from '../src/domain/reports';
-import type { Goal } from '../src/domain/types';
-import { card, expense, income, Sim } from './helpers';
+import { setArchived } from '../src/domain/archive';
+import { Ledger } from '../src/domain/ledger';
+import type { Account, Category, Goal } from '../src/domain/types';
+import { card, expense, goal, income, Sim } from './helpers';
 
 const credit = { method: 'credit', cardId: 'nu' } as const;
 const find = (sim: Sim, month: string, name: string) =>
@@ -332,5 +334,72 @@ describe('relatórios', () => {
       .run((l) => createEntry(expense({ ...lazer, amount: 5000, settled: true, settledOn: '2026-07-01' }), l))
       .run((l) => createEntry(expense({ amount: 80000 }), l));
     expect(findAdjustments(sim.ledger, '2026-07')).toMatchObject([{ amount: 9000, average: 4000 }]);
+  });
+});
+
+describe('cadastros arquivados', () => {
+  const account: Account = { id: 'c', name: 'Itaú', institution: '', type: 'checking', person: 'gui', active: true };
+  const pets: Category = { id: 'k', kind: 'expense', name: 'Pets', icon: 'dots', adjustable: true, active: true };
+  /** Um ano de histórico em cada cadastro, depois tudo arquivado. */
+  const world = () => {
+    const sim = new Sim('2026-07-10', { accounts: [account], categories: [pets], goals: [goal] });
+    sim.run((l) => createEntry(expense({ ...credit, categoryId: 'k', repeat: 'installments', installments: 3, amount: 90000 }), l));
+    sim.run((l) => createEntry(expense({ description: 'Ração', categoryId: 'k', accountId: 'c', repeat: 'recurring', settled: true, settledOn: '2026-07-10' }), l));
+    sim.run((l) => createEntry(income({ accountId: 'c', settled: true, settledOn: '2026-07-10', amount: 500000 }), l));
+    sim.run((l) => payInvoice(l.invoice('nu', '2026-07')!, 10000, '2026-07-10', 'c', l.today));
+    sim.run((l) => contribute(goal, { amount: 5000, date: '2026-07-10', month: '2026-07', person: 'gui' }, l));
+    const before = sim.ledger;
+    sim.db = {
+      ...sim.db, cards: sim.db.cards.map((c) => setArchived(c, true)), accounts: [setArchived(account, true)],
+      categories: [setArchived(pets, true)], goals: [setArchived(goal, true)],
+    };
+    return { sim, before };
+  };
+  it('nenhum número do histórico muda', () => {
+    const { sim, before } = world();
+    for (const m of ['2026-06', '2026-07', '2026-08', '2026-09', '2027-01']) {
+      expect(sim.ledger.summary(m)).toEqual(before.summary(m));
+      expect(sim.ledger.occurrences(m)).toEqual(before.occurrences(m));
+      expect(sim.ledger.accountFlow('c', m)).toEqual(before.accountFlow('c', m));
+      const { card: _a, ...now } = sim.ledger.invoice('nu', m)!;
+      const { card: _b, ...then } = before.invoice('nu', m)!;
+      expect(now).toEqual(then);
+    }
+    expect(sim.ledger.goalBalance(sim.db.goals[0])).toBe(before.goalBalance(goal));
+    expect(sim.ledger.category('k')!.name).toBe('Pets');
+  });
+  it('não servem para lançamento novo, nem para trocar um existente', () => {
+    const { sim } = world();
+    const l = sim.ledger;
+    const wrong = { cardId: { ...credit }, accountId: { accountId: 'c' }, categoryId: { categoryId: 'k' } };
+    for (const [field, patch] of Object.entries(wrong)) {
+      expect(Object.keys(validateDraft(expense(patch), l))).toEqual([field]);
+      expect(() => createEntry(expense(patch), l)).toThrow(/arquivad/);
+    }
+    expect(() => createEntry(income({ accountId: 'c' }), l)).toThrow(/arquivada/);
+    sim.run((x) => createEntry(expense({ description: 'Outra' }), x));
+    const other = sim.ledger.expenses('2026-07').find((o) => o.description === 'Outra')!;
+    for (const patch of Object.values(wrong)) {
+      expect(() => updateEntry(other, { ...draftFrom(other), ...patch }, 'one', sim.ledger)).toThrow(/arquivad/);
+    }
+  });
+  it('o lançamento que já usava continua editável, pagável e quitável', () => {
+    const { sim } = world();
+    const food = () => sim.ledger.expenses('2026-08').find((o) => o.description === 'Ração')!;
+    sim.run((l) => updateEntry(food(), { ...draftFrom(food()), amount: 7777 }, 'following', l));
+    expect(food()).toMatchObject({ amount: 7777, accountId: 'c', categoryId: 'k' });
+    sim.run((l) => payInvoice(l.invoice('nu', '2026-07')!, 20000, '2026-07-10', null, l.today));
+    expect(sim.ledger.invoice('nu', '2026-07')!.status).toBe('paid');
+  });
+  it('meta arquivada não recebe, mas deixa retirar', () => {
+    const { sim } = world();
+    const move = (amount: number) => contribute(sim.db.goals[0], { amount, date: '2026-07-10', month: null, person: 'gui' }, sim.ledger);
+    expect(() => move(1)).toThrow(/arquivada/);
+    expect(move(-1)).toHaveLength(1);
+  });
+  it('avisa quantas repetições ainda usam o cadastro', () => {
+    const { sim } = world();
+    expect([sim.ledger.ongoing('cardId', 'nu'), sim.ledger.ongoing('accountId', 'c'), sim.ledger.ongoing('categoryId', 'k')]).toEqual([1, 1, 2]);
+    expect(new Ledger(sim.db, '2027-07-10').ongoing('cardId', 'nu')).toBe(0);
   });
 });

@@ -146,8 +146,8 @@ function show(field: string, doc: Doc, ledger: Ledger): string {
   if (field === 'categoryId') return ledger.category(value as string)?.name ?? '';
   if (field === 'nature') return NATURE_LABEL[value as 'fixed'] ?? '';
   if (field === 'type') return (ACCOUNT_LABEL as Record<string, string>)[value as string] ?? (GOAL_LABEL as Record<string, string>)[value as string] ?? '';
-  if (field === 'active') return value ? 'Ativo' : 'Inativo';
-  if (field === 'archived') return value ? 'Arquivada' : 'Ativa';
+  if (field === 'active') return value ? 'Em uso' : 'Arquivado';
+  if (field === 'archived') return value ? 'Arquivada' : 'Em uso';
   if (typeof value === 'number') return formatMoney(value);
   if (typeof value === 'boolean') return value ? 'Sim' : 'Não';
   if (isDate(value)) return fullDate(value);

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useApp, type EditorRequest } from '../app/state';
+import { isArchived } from '../domain/archive';
 import { invoiceDates, invoiceMonthFor } from '../domain/cards';
 import {
   createEntry, deleteEntry, draftFrom, updateEntry, validateDraft, ValidationError,
@@ -8,13 +9,15 @@ import {
 import { addMonths, dateIn, dayLabel, dayOf, isDate, monthLabel, monthOf } from '../domain/dates';
 import { INTERVAL_LABEL, METHOD_LABEL, NATURE_LABEL } from '../domain/labels';
 import { formatMoney, splitCents } from '../domain/money';
-import { PEOPLE, type Nature, type PaymentMethod } from '../domain/types';
+import { PEOPLE, type Account, type Card, type Category, type Nature, type PaymentMethod } from '../domain/types';
 import { Field, MoneyInput, Segmented, Sheet, Switch } from './kit';
 
 const options = <T extends string>(labels: Record<T, string>) =>
   (Object.entries(labels) as [T, string][]).map(([value, label]) => ({ value, label }));
 
 const personOptions = PEOPLE.map((p) => ({ value: p.id, label: p.name }));
+
+const optionName = (doc: Card | Account | Category) => (isArchived(doc) ? `${doc.name} (${'closingDay' in doc ? 'arquivado' : 'arquivada'})` : doc.name);
 
 export function EntryEditor({ request }: { request: EditorRequest }) {
   const { ledger: live, today, month, me, run, closeEditor } = useApp();
@@ -59,20 +62,21 @@ export function EntryEditor({ request }: { request: EditorRequest }) {
   };
 
   const errors: Errors = submitted
-    ? { ...validateDraft(inSeries ? { ...draft, repeat: 'none' } : draft, ledger, editing?.date), ...serverErrors } : serverErrors;
+    ? { ...validateDraft(inSeries ? { ...draft, repeat: 'none' } : draft, ledger, editing ?? undefined), ...serverErrors } : serverErrors;
   const onCredit = draft.method === 'credit';
   const card = onCredit ? ledger.card(draft.cardId) : undefined;
   const autoInvoice = card && isDate(draft.date) ? invoiceMonthFor(draft.date, card) : null;
   const invoice = draft.invoiceMonth ?? autoInvoice;
-  const accounts = ledger.db.accounts.filter((a) => a.active || a.id === draft.accountId);
-  const cards = ledger.db.cards.filter((c) => c.active || c.id === draft.cardId);
+  // Arquivado só aparece no lançamento que já o usava.
+  const accounts = ledger.db.accounts.filter((a) => a.active || a.id === editing?.accountId);
+  const cards = ledger.db.cards.filter((c) => c.active || c.id === editing?.cardId);
   const tags = useMemo(() => ledger.tags(), [ledger]);
   const invoicePaid = editing?.cardId && editing.settled;
 
   const save = () => {
     setSubmitted(true);
     const checked = inSeries ? { ...draft, repeat: 'none' as const } : draft;
-    if (Object.keys(validateDraft(checked, ledger, editing?.date)).length) return;
+    if (Object.keys(validateDraft(checked, ledger, editing ?? undefined)).length) return;
     const ok = run(() => {
       try {
         return editing ? updateEntry(editing, draft, scope, ledger) : createEntry(draft, ledger);
@@ -167,8 +171,8 @@ export function EntryEditor({ request }: { request: EditorRequest }) {
           <select value={draft.categoryId} onChange={(e) => set({ categoryId: e.target.value })}>
             <option value="" disabled>Escolher</option>
             {ledger.categories
-              .filter((c) => c.kind === kind && (c.active || c.id === draft.categoryId))
-              .map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              .filter((c) => c.kind === kind && (c.active || c.id === editing?.categoryId))
+              .map((c) => <option key={c.id} value={c.id}>{optionName(c)}</option>)}
           </select>
         </Field>
         <Field label={onCredit ? 'Data da compra' : isExpense ? 'Vencimento' : 'Data prevista'} error={errors.date}>
@@ -196,7 +200,7 @@ export function EntryEditor({ request }: { request: EditorRequest }) {
                   hint={cards.length ? undefined : 'Cadastre um cartão em “Cartões e contas”.'}>
                   <select value={draft.cardId ?? ''} onChange={(e) => set({ cardId: e.target.value })}>
                     <option value="" disabled>Escolher</option>
-                    {cards.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    {cards.map((c) => <option key={c.id} value={c.id}>{optionName(c)}</option>)}
                   </select>
                 </Field>
                 {card && autoInvoice && invoice && (
@@ -216,10 +220,10 @@ export function EntryEditor({ request }: { request: EditorRequest }) {
           </>
         )}
         {!onCredit && accounts.length > 0 && (
-          <Field label={isExpense ? 'Conta usada' : 'Conta de destino'}>
+          <Field label={isExpense ? 'Conta usada' : 'Conta de destino'} error={errors.accountId}>
             <select value={draft.accountId ?? ''} onChange={(e) => set({ accountId: e.target.value || null })}>
               <option value="">Não informar</option>
-              {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+              {accounts.map((a) => <option key={a.id} value={a.id}>{optionName(a)}</option>)}
             </select>
           </Field>
         )}

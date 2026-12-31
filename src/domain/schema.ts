@@ -1,7 +1,7 @@
 import { isDate, isMonth } from './dates';
 import { MAX_AMOUNT } from './money';
 import { DEFAULT_CATEGORIES } from './seed';
-import { COLLECTIONS, type CollectionName, type Database, type Doc } from './types';
+import { COLLECTIONS, type CollectionName, type Database, type Doc, type EntryKind } from './types';
 
 /**
  * Formato exato de cada documento. Vale para backup, para o resultado de uma mesclagem e para
@@ -125,15 +125,21 @@ export function findProblems(data: Record<CollectionName, unknown[]>): string[] 
     });
   }
   if (problems.length) return problems;
-  DEFAULT_CATEGORIES.forEach((c) => ids.categories.add(c.id));
   const db = data as unknown as Database;
+  const kinds = new Map(DEFAULT_CATEGORIES.map((c) => [c.id, c.kind]));
+  for (const c of db.categories) {
+    if ((kinds.get(c.id) ?? c.kind) !== c.kind) problems.push(`Categoria${nameOf(c as never)}: tipo trocado`);
+    kinds.set(c.id, c.kind);
+  }
   const need = (label: string, collection: CollectionName, id: string | null, what: string) => {
     if (id !== null && !ids[collection].has(id)) problems.push(`${label}: ${what} não existe`);
   };
-  const refs = (label: string, f: { cardId: string | null; accountId: string | null; categoryId: string }) => {
+  const refs = (label: string, f: { cardId: string | null; accountId: string | null; categoryId: string; kind: EntryKind }) => {
     need(label, 'cards', f.cardId, 'o cartão');
     need(label, 'accounts', f.accountId, 'a conta');
-    need(label, 'categories', f.categoryId, 'a categoria');
+    const kind = kinds.get(f.categoryId);
+    if (!kind) problems.push(`${label}: a categoria não existe`);
+    else if (kind !== f.kind) problems.push(`${label}: a categoria é de outro tipo`);
   };
   for (const e of db.entries) {
     refs(`Lançamento${nameOf(e as never)}`, e);

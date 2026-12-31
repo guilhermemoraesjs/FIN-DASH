@@ -10,6 +10,7 @@ import { download } from '../ui/download';
 import { Leave } from '../ui/Leave';
 import { Restore } from '../ui/Restore';
 import type { RestorePlan } from '../data/restore';
+import { ArchiveButton, ArchiveNote } from '../ui/Archive';
 import { cx, Field, PageHeader, Segmented, Sheet, Switch } from '../ui/kit';
 
 const SYNC_TEXT = {
@@ -27,7 +28,7 @@ export function Settings() {
   const [checking, setChecking] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const file = useRef<HTMLInputElement>(null);
-  const categories = ledger.categories.filter((c) => c.kind === kind);
+  const categories = ledger.categories.filter((c) => c.kind === kind).sort((a, b) => Number(b.active) - Number(a.active));
 
   const backup = () => {
     const content = exportBackup(ledger.db);
@@ -59,7 +60,7 @@ export function Settings() {
                   <button className="row-main" onClick={() => setEditing(c)}>
                     <CategoryIcon name={c.icon} />
                     <span className="row-text"><strong>{c.name}</strong></span>
-                    <span className="muted">{!c.active ? 'Oculta' : c.adjustable ? 'Ajustável' : ''}</span>
+                    <span className="muted">{!c.active ? 'Arquivada' : c.adjustable ? 'Ajustável' : ''}</span>
                   </button>
                 </li>
               ))}
@@ -116,9 +117,8 @@ function CategoryForm({ category, kind, onClose }: { category: Category | null; 
   const [tried, setTried] = useState(false);
   const set = (patch: Partial<Category>) => setForm({ ...form, ...patch });
   const name = form.name.trim();
-  const repeated = ledger.categories.some((c) => c.id !== form.id && c.kind === form.kind && c.name.toLowerCase() === name.toLowerCase());
-  const error = !name ? 'Dê um nome.' : repeated ? 'Já existe uma com esse nome.' : undefined;
-  const custom = category && !/^(exp|inc)-/.test(category.id);
+  const repeated = ledger.categories.find((c) => c.id !== form.id && c.kind === form.kind && c.name.toLowerCase() === name.toLowerCase());
+  const error = !name ? 'Dê um nome.' : repeated ? (repeated.active ? 'Já existe uma com esse nome.' : 'Há uma arquivada com esse nome. Desarquive em vez de criar outra.') : undefined;
   return (
     <Sheet title={category ? 'Editar' : form.kind === 'expense' ? 'Nova categoria' : 'Nova fonte'} onClose={onClose}
       onSubmit={() => {
@@ -126,9 +126,7 @@ function CategoryForm({ category, kind, onClose }: { category: Category | null; 
         if (!error && run(() => [{ type: 'set', collection: 'categories', doc: { ...form, name } }], 'Categoria salva', ledger)) onClose();
       }}
       footer={<>
-        {custom && ledger.references('categoryId', category.id) === 0 && <button type="button" className="btn text danger" onClick={() => {
-          if (run(() => [{ type: 'delete', collection: 'categories', id: category.id }], 'Categoria apagada', ledger)) onClose();
-        }}>Apagar</button>}
+        {category && <ArchiveButton collection="categories" doc={category} seen={ledger} label="Categoria" onDone={onClose} />}
         <button className="btn primary grow">Salvar</button>
       </>}>
       <Field label="Nome" error={tried ? error : undefined}><input value={form.name} maxLength={40} onChange={(e) => set({ name: e.target.value })} /></Field>
@@ -146,7 +144,7 @@ function CategoryForm({ category, kind, onClose }: { category: Category | null; 
           <p className="field-hint">Categorias assim entram nas sugestões de ajuste do Planejamento.</p>
         </>
       )}
-      {category && <Switch label="Mostrar ao cadastrar" checked={form.active} onChange={(active) => set({ active })} />}
+      {category && <ArchiveNote collection="categories" doc={category} seen={ledger} />}
     </Sheet>
   );
 }

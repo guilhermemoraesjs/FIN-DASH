@@ -48,18 +48,32 @@ service cloud.firestore {
       return v == null || found('accounts', v);
     }
 
+    // As categorias iniciais vêm com o app (src/domain/seed.ts) e só viram documento se forem alteradas.
+    function builtIn(kind) {
+      return kind == 'income'
+        ? ['inc-salario-gui', 'inc-salario-tati', 'inc-extra', 'inc-uber', 'inc-outras']
+        : ['exp-moradia', 'exp-contas', 'exp-mercado', 'exp-alimentacao', 'exp-transporte', 'exp-saude',
+          'exp-educacao', 'exp-financiamento', 'exp-impostos', 'exp-assinaturas', 'exp-lazer',
+          'exp-vestuario', 'exp-viagem', 'exp-presentes', 'exp-outros'];
+    }
+    // Existe e é do mesmo tipo do lançamento: despesa não usa fonte de entrada.
+    function category(id, kind) {
+      return isId(id) && (id in builtIn(kind)
+        || getAfter(/databases/$(database)/documents/households/gui-tati/categories/$(id)).data.kind == kind);
+    }
+
     // ---------- Documentos ----------
     // Comum a lançamentos e revisões de repetição.
     function validFields(d) {
       return filled(d.description, 100)
         && money(d.amount)
         && person(d.person)
-        && isId(d.categoryId)
         && text(d.notes, 0, 500)
         && text(d.tag, 0, 40)
         && ((d.kind == 'income' && d.nature == null && d.method == null)
           || (d.kind == 'expense' && d.nature in ['fixed', 'variable', 'oneoff']
             && d.method in ['pix', 'debit', 'boleto', 'transfer', 'cash', 'credit']))
+        && category(d.categoryId, d.kind)
         // Compra no cartão exige cartão existente e fatura; o resto não pode ter nenhum dos dois.
         && (d.method == 'credit'
           ? d.accountId == null && month(d.invoiceMonth) && found('cards', d.cardId)
@@ -121,11 +135,12 @@ service cloud.firestore {
         && d.type in ['checking', 'savings', 'cash', 'wallet']
         && person(d.person) && d.active is bool;
     }
-    function validCategory(d) {
+    function validCategory(d, id) {
       return d.keys().hasOnly(['id', 'kind', 'name', 'icon', 'adjustable', 'active'])
         && d.kind in ['income', 'expense']
         && filled(d.name, 60) && text(d.icon, 0, 40)
-        && d.adjustable is bool && d.active is bool;
+        && d.adjustable is bool && d.active is bool
+        && !(id in builtIn(d.kind == 'income' ? 'expense' : 'income'));
     }
     function validPayment(d) {
       return d.keys().hasOnly(['id', 'cardId', 'invoiceMonth', 'amount', 'date', 'accountId'])
@@ -163,6 +178,10 @@ service cloud.firestore {
       function mayWrite(id) {
         return isMember() && isId(id) && request.resource.data.id == id;
       }
+      // Cadastros são arquivados, nunca apagados. A exceção é desfazer uma restauração que falhou.
+      function mayUndo() {
+        return isMember() && exists(/databases/$(database)/documents/households/gui-tati/control/restore);
+      }
       match /entries/{id} {
         allow read, delete: if isMember();
         allow create, update: if mayWrite(id) && validEntry(request.resource.data, id);
@@ -176,23 +195,29 @@ service cloud.firestore {
         allow create, update: if mayWrite(id) && validRevision(request.resource.data, id);
       }
       match /cards/{id} {
-        allow read, delete: if isMember();
+        allow read: if isMember();
+        allow delete: if mayUndo();
         allow create, update: if mayWrite(id) && validCard(request.resource.data);
       }
       match /accounts/{id} {
-        allow read, delete: if isMember();
+        allow read: if isMember();
+        allow delete: if mayUndo();
         allow create, update: if mayWrite(id) && validAccount(request.resource.data);
       }
       match /categories/{id} {
-        allow read, delete: if isMember();
-        allow create, update: if mayWrite(id) && validCategory(request.resource.data);
+        allow read: if isMember();
+        allow delete: if mayUndo();
+        allow create: if mayWrite(id) && validCategory(request.resource.data, id);
+        // Trocar o tipo quebraria os lançamentos que já a usam.
+        allow update: if mayWrite(id) && validCategory(request.resource.data, id) && request.resource.data.kind == resource.data.kind;
       }
       match /payments/{id} {
         allow read, delete: if isMember();
         allow create, update: if mayWrite(id) && validPayment(request.resource.data);
       }
       match /goals/{id} {
-        allow read, delete: if isMember();
+        allow read: if isMember();
+        allow delete: if mayUndo();
         allow create, update: if mayWrite(id) && validGoal(request.resource.data);
       }
       match /contributions/{id} {

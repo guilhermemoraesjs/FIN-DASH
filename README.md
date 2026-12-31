@@ -22,6 +22,7 @@ Não coloque os e-mails no repositório: ele é público.
 - **Meses são independentes**: nenhum saldo passa para o mês seguinte. Contas atrasadas aparecem como aviso, fora da soma.
 - **Repetições e parcelas** são uma regra só (`series`) e cada mês é calculado a partir dela. Só vira documento próprio (`entries`) o mês que foi pago, editado ou removido. "Este e os próximos" cria uma revisão e não altera o que já foi pago.
 - **Trocar os dias do cartão** vale a partir da próxima fatura. As antigas guardam as datas que tinham (`past` no cartão).
+- **Cartões, contas, categorias e metas** são arquivados, nunca apagados. O arquivado sai das opções de novos lançamentos e continua nos antigos. As regras do Firestore também impedem a exclusão.
 - **Metas**: guardar dinheiro não é despesa; reduz o excedente livre do mês.
 
 ## Dois aparelhos ao mesmo tempo
@@ -50,7 +51,7 @@ Restaurar confere o arquivo inteiro antes de gravar e mostra o que vai mudar. Re
 | `src/pages`, `src/ui`, `src/app` | Telas, componentes e estrutura |
 | `firestore.rules` | Quem acessa e o que pode ser gravado |
 
-O formato dos registros está em dois lugares que precisam andar juntos: `src/domain/schema.ts` (app e backup) e `firestore.rules` (servidor). No Firestore, as revisões de uma repetição ficam em documentos próprios (`revisions`), porque as regras não conseguem conferir uma lista longa.
+O formato dos registros está em dois lugares que precisam andar juntos: `src/domain/schema.ts` (app e backup) e `firestore.rules` (servidor). As categorias iniciais também: `src/domain/seed.ts` e a função `builtIn` das regras. No Firestore, as revisões de uma repetição ficam em documentos próprios (`revisions`), porque as regras não conseguem conferir uma lista longa.
 
 Ao mudar o formato dos dados, mantenha a leitura dos documentos antigos e aumente `SCHEMA_VERSION` em `src/domain/backup.ts`.
 

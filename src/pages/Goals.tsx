@@ -1,11 +1,12 @@
 import { Landmark, PiggyBank, Plane, ShoppingBag, Target, TrendingUp } from 'lucide-react';
 import { useState } from 'react';
 import { useApp } from '../app/state';
-import { contribute, deleteContribution, deleteGoal } from '../domain/commands';
+import { contribute, deleteContribution } from '../domain/commands';
 import { fullDate, isMonth, monthLabel, monthOf, monthsBetween } from '../domain/dates';
 import { GOAL_LABEL } from '../domain/labels';
 import { formatPercent } from '../domain/money';
 import type { Goal, GoalType } from '../domain/types';
+import { ArchiveButton, ArchiveNote } from '../ui/Archive';
 import { cx, Empty, Field, Meter, Money, MoneyInput, PageHeader, PersonBadge, Segmented, Sheet, Switch } from '../ui/kit';
 
 const ICON = { reserve: PiggyBank, travel: Plane, purchase: ShoppingBag, investment: TrendingUp, other: Target };
@@ -35,7 +36,7 @@ export function Goals() {
         </>
       )}
       {opened && !editing && <GoalSheet goal={opened} onClose={() => setOpenId(null)} onEdit={() => setEditing(opened)} />}
-      {editing && <GoalForm goal={editing === 'new' ? null : editing} onClose={() => setEditing(null)} onDeleted={() => { setEditing(null); setOpenId(null); }} />}
+      {editing && <GoalForm goal={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
     </>
   );
 }
@@ -69,7 +70,7 @@ function GoalItem({ goal, onOpen }: { goal: Goal; onOpen(): void }) {
 
 function GoalSheet({ goal, onClose, onEdit }: { goal: Goal; onClose(): void; onEdit(): void }) {
   const { ledger, today, month, me, run } = useApp();
-  const [mode, setMode] = useState<'in' | 'out'>('in');
+  const [mode, setMode] = useState<'in' | 'out'>(goal.archived ? 'out' : 'in');
   const [amount, setAmount] = useState(0);
   const available = ledger.summary(month).available;
   const [fromMonth, setFromMonth] = useState(available > 0);
@@ -88,7 +89,8 @@ function GoalSheet({ goal, onClose, onEdit }: { goal: Goal; onClose(): void; onE
         <strong className="num"><Money value={balance} /></strong><span className="muted">de <Money value={goal.target} /></span>
         <Meter value={balance / goal.target} label={goal.name} tone={balance >= goal.target ? 'good' : 'accent'} />
       </div>
-      <Segmented<'in' | 'out'> label="Movimento" value={mode} onChange={setMode} options={[{ value: 'in', label: 'Guardar' }, { value: 'out', label: 'Retirar' }]} />
+      {!goal.archived && <Segmented<'in' | 'out'> label="Movimento" value={mode} onChange={setMode} options={[{ value: 'in', label: 'Guardar' }, { value: 'out', label: 'Retirar' }]} />}
+      {goal.archived && <p className="note">Meta arquivada. Dá para retirar o que está guardado; para guardar mais, desarquive em “Editar meta”.</p>}
       <Field label="Valor"><MoneyInput value={amount} onChange={setAmount} /></Field>
       {mode === 'in' && (
         <>
@@ -115,7 +117,7 @@ function GoalSheet({ goal, onClose, onEdit }: { goal: Goal; onClose(): void; onE
   );
 }
 
-function GoalForm({ goal, onClose, onDeleted }: { goal: Goal | null; onClose(): void; onDeleted(): void }) {
+function GoalForm({ goal, onClose }: { goal: Goal | null; onClose(): void }) {
   const { ledger: live, today, run } = useApp();
   const [ledger] = useState(live);
   const [form, setForm] = useState<Goal>(goal ?? {
@@ -139,7 +141,7 @@ function GoalForm({ goal, onClose, onDeleted }: { goal: Goal | null; onClose(): 
         if (run(() => [{ type: 'set', collection: 'goals', doc: { ...form, name: form.name.trim() } }], 'Meta salva', ledger)) onClose();
       }}
       footer={<>
-        {goal && <button type="button" className="btn text danger" onClick={() => { if (run(() => deleteGoal(goal, ledger), 'Meta apagada', ledger)) onDeleted(); }}>Apagar</button>}
+        {goal && <ArchiveButton collection="goals" doc={goal} seen={ledger} label="Meta" onDone={onClose} />}
         <button className="btn primary grow">Salvar</button>
       </>}>
       <div className="form-grid">
@@ -150,7 +152,7 @@ function GoalForm({ goal, onClose, onDeleted }: { goal: Goal | null; onClose(): 
         <Field label="Valor desejado" error={shown.target}><MoneyInput value={form.target} onChange={(target) => set({ target })} /></Field>
         <Field label="Já guardado" error={shown.initial}><MoneyInput value={form.initial} onChange={(initial) => set({ initial })} /></Field>
       </div>
-      {goal && <section className="form-section"><Switch label="Arquivar meta" checked={form.archived} onChange={(archived) => set({ archived })} /></section>}
+      {goal && <ArchiveNote collection="goals" doc={goal} seen={ledger} />}
     </Sheet>
   );
 }

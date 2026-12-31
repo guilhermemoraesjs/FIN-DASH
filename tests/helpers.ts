@@ -47,7 +47,7 @@ export class Sim {
 export function fullDatabase(): Database {
   const sim = new Sim('2026-07-10', {
     cards: [changeCycle(card, 20, 27, '2026-07-10')],
-    accounts: [{ id: 'c', name: 'Conta "Ção"\n😀', institution: '', type: 'cash', person: 'tati', active: false }],
+    accounts: [{ id: 'c', name: 'Conta "Ção"\n😀', institution: '', type: 'cash', person: 'tati', active: true }],
     categories: [{ id: 'k', kind: 'expense', name: 'Pets', icon: 'dots', adjustable: true, active: true }],
     goals: [goal],
   });
@@ -62,5 +62,6 @@ export function fullDatabase(): Database {
   sim.run((l) => payInvoice(l.invoice('nu', '2026-07')!, 1000, '2026-07-10', 'c', l.today));
   sim.run((l) => contribute(goal, { amount: 500, date: '2026-07-10', month: '2026-07', person: 'gui' }, l));
   sim.run((l) => contribute(goal, { amount: -200, date: '2026-07-10', month: null, person: 'tati' }, l));
-  return sim.db;
+  // Arquivado depois de usado: o histórico continua válido.
+  return { ...sim.db, accounts: sim.db.accounts.map((a) => ({ ...a, active: false })) };
 }

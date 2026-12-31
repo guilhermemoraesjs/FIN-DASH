@@ -38,6 +38,8 @@ describe('recusa o arquivo inteiro', () => {
     'cartão inexistente na repetição': (d) => { d.series.find((s: any) => s.revisions[0].cardId).revisions[0].cardId = 'nada'; },
     'conta inexistente': (d) => { d.payments[0].accountId = 'nada'; },
     'categoria inexistente': (d) => { d.entries[0].categoryId = 'nada'; },
+    'categoria de outro tipo': (d) => { d.entries[0].categoryId = 'exp-lazer'; },
+    'tipo de categoria trocado': (d) => { d.categories[0].kind = 'income'; },
     'meta inexistente': (d) => { d.contributions[0].goalId = 'nada'; },
     'repetição inexistente': (d) => { d.series = d.series.filter((s: any) => s.mode === 'installments'); },
     'intervalo inválido': (d) => { d.series[0].intervalMonths = 0.5; },

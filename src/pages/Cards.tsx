@@ -10,7 +10,8 @@ import { formatPercent } from '../domain/money';
 import { PEOPLE, type Account, type AccountType, type Card, type PersonId } from '../domain/types';
 import { CARD_COLORS, cardCss } from '../ui/cardColors';
 import { EntryRow } from '../ui/EntryRow';
-import { cx, Empty, Field, Meter, Money, MoneyInput, PageHeader, PersonBadge, Segmented, Sheet, Switch } from '../ui/kit';
+import { ArchiveButton, ArchiveNote } from '../ui/Archive';
+import { cx, Empty, Field, Meter, Money, MoneyInput, PageHeader, PersonBadge, Segmented, Sheet } from '../ui/kit';
 import { PayInvoice } from '../ui/PayInvoice';
 
 const STATUS: Record<InvoiceStatus, { label: string; tone: string }> = {
@@ -58,7 +59,7 @@ export function Cards({ view, param }: { view: string; param: string }) {
                     href={`#/cartoes/${c.id}`} aria-current={c.id === card.id ? 'true' : undefined}>
                     <span className="cc-top"><strong>{c.name}</strong><span>{c.person === 'gui' ? 'Gui' : 'Tati'}</span></span>
                     <span className="cc-bottom">
-                      <span><small>{c.active ? 'Disponível' : 'Inativo'}</small><Money value={usage.available} /></span>
+                      <span><small>{c.active ? 'Disponível' : 'Arquivado'}</small><Money value={usage.available} /></span>
                       <span>{c.institution}</span>
                     </span>
                   </a>
@@ -196,9 +197,7 @@ function CardForm({ card, onClose }: { card: Card | null; onClose(): void }) {
         if (run(() => [{ type: 'set', collection: 'cards', doc }], 'Cartão salvo', ledger)) onClose();
       }}
       footer={<>
-        {card && uses === 0 && <button type="button" className="btn text danger" onClick={() => {
-          if (run(() => [{ type: 'delete', collection: 'cards', id: card.id }], 'Cartão apagado', ledger)) onClose();
-        }}>Apagar</button>}
+        {card && <ArchiveButton collection="cards" doc={card} seen={ledger} label="Cartão" onDone={onClose} />}
         <button className="btn primary grow">Salvar</button>
       </>}>
       <div className="form-grid">
@@ -219,8 +218,7 @@ function CardForm({ card, onClose }: { card: Card | null; onClose(): void }) {
         </div>
       </div>
       {cycleChanged && <p className="note">As faturas até {monthLabel(openInvoiceMonth(today, card)).toLowerCase()} continuam com as datas atuais. As novas valem a partir da seguinte, e o que já foi lançado não muda de fatura.</p>}
-      {card && <section className="form-section"><Switch label="Cartão ativo" checked={form.active} onChange={(active) => set({ active })} />
-        {uses > 0 && <p className="field-hint">Este cartão tem lançamentos, por isso pode ser desativado, mas não apagado.</p>}</section>}
+      {card && <ArchiveNote collection="cards" doc={card} seen={ledger} />}
     </Sheet>
   );
 }
@@ -251,7 +249,7 @@ function Accounts({ onEdit }: { onEdit(account: Account | 'new'): void }) {
             <li key={a.id} className={cx('row', !a.active && 'settled')}>
               <button className="row-main" onClick={() => onEdit(a)}>
                 <span className="cat-icon"><Icon size={18} strokeWidth={1.8} aria-hidden /></span>
-                <span className="row-text"><strong>{a.name}</strong><span><em>{a.active ? ACCOUNT_LABEL[a.type] : 'Inativa'}</em><PersonBadge id={a.person} /></span></span>
+                <span className="row-text"><strong>{a.name}</strong><span><em>{a.active ? ACCOUNT_LABEL[a.type] : 'Arquivada'}</em><PersonBadge id={a.person} /></span></span>
                 <span className="plan-side"><small>entrou <Money value={flow.received} /></small><small>saiu <Money value={flow.paid} /></small></span>
               </button>
             </li>
@@ -269,7 +267,6 @@ function AccountForm({ account, onClose }: { account: Account | null; onClose():
   const [form, setForm] = useState<Account>(account ?? { id: crypto.randomUUID(), name: '', institution: '', type: 'checking', person: me, active: true });
   const [tried, setTried] = useState(false);
   const set = (patch: Partial<Account>) => setForm({ ...form, ...patch });
-  const uses = account ? ledger.references('accountId', account.id) : 0;
   return (
     <Sheet title={account ? 'Editar conta' : 'Nova conta'} onClose={onClose}
       onSubmit={() => {
@@ -278,9 +275,7 @@ function AccountForm({ account, onClose }: { account: Account | null; onClose():
         if (run(() => [{ type: 'set', collection: 'accounts', doc: { ...form, name: form.name.trim() } }], 'Conta salva', ledger)) onClose();
       }}
       footer={<>
-        {account && uses === 0 && <button type="button" className="btn text danger" onClick={() => {
-          if (run(() => [{ type: 'delete', collection: 'accounts', id: account.id }], 'Conta apagada', ledger)) onClose();
-        }}>Apagar</button>}
+        {account && <ArchiveButton collection="accounts" doc={account} seen={ledger} label="Conta" onDone={onClose} />}
         <button className="btn primary grow">Salvar</button>
       </>}>
       <div className="form-grid">
@@ -290,8 +285,7 @@ function AccountForm({ account, onClose }: { account: Account | null; onClose():
         <Field label="Instituição"><input value={form.institution} maxLength={40} onChange={(e) => set({ institution: e.target.value })} /></Field>
         <div className="field wide"><span className="field-label">Responsável</span><Segmented<PersonId> label="Responsável" value={form.person} options={personOptions} onChange={(person) => set({ person })} /></div>
       </div>
-      {account && <section className="form-section"><Switch label="Conta ativa" checked={form.active} onChange={(active) => set({ active })} />
-        {uses > 0 && <p className="field-hint">Esta conta tem lançamentos, por isso pode ser desativada, mas não apagada.</p>}</section>}
+      {account && <ArchiveNote collection="accounts" doc={account} seen={ledger} />}
     </Sheet>
   );
 }
