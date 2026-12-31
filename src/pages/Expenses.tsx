@@ -3,14 +3,14 @@ import { useState } from 'react';
 import { useApp } from '../app/state';
 import { monthLabel, monthName } from '../domain/dates';
 import { NATURE_LABEL } from '../domain/labels';
-import { sumBy } from '../domain/money';
+import { formatMoney, sumBy } from '../domain/money';
 import { normalize } from '../domain/text';
 import type { Nature, Need, Occurrence, PersonId } from '../domain/types';
 import { BillRow } from '../ui/BillRow';
 import { EntryRow } from '../ui/EntryRow';
 import { CategoryIcon } from '../ui/icons';
-import { cx, Empty, Meter, Money, MonthNav, PageHeader, PersonBadge, Segmented } from '../ui/kit';
-import { PERSON_FILTER, Totals } from './Incomes';
+import { cx, Empty, GroupHead, Meter, Money, MonthNav, PageHeader, PersonBadge, Segmented, Summary } from '../ui/kit';
+import { personFilter, progress } from './Incomes';
 
 type Status = 'all' | 'pending' | 'paid';
 type Kind = Nature | 'recurring' | 'installments' | 'all';
@@ -20,7 +20,7 @@ export function Expenses({ view }: { view: string }) {
   const installments = view === 'parcelas';
   return (
     <>
-      <PageHeader title="Saídas">
+      <PageHeader title="Saídas" scope="all">
         {!installments && <MonthNav month={month} today={today} onChange={setMonth} />}
         <button className="btn primary desktop-only" onClick={() => openEditor({ mode: 'new', kind: 'expense' })}>Nova despesa</button>
       </PageHeader>
@@ -56,6 +56,7 @@ function MonthExpenses() {
   const items = all.filter(matches);
   const direct = items.filter((o) => !o.cardId);
   const invoices = ledger.bills(month).filter((b) => b.type === 'invoice');
+  const pending = ledger.bills(month).filter((b) => b.pending > 0).length;
   const used = new Set(all.map((o) => o.categoryId));
 
   if (all.length === 0) {
@@ -70,17 +71,15 @@ function MonthExpenses() {
   }
   return (
     <>
-      <Totals items={[
-        { label: 'Previsto no mês', value: s.expensePlanned },
-        { label: 'Pago', value: s.expensePaid },
-        { label: 'Falta pagar', value: s.expensePending },
-      ]} />
+      <Summary label={`Falta pagar em ${monthName(month)}`} value={s.expensePending} planned={s.expensePlanned} done={s.expensePaid} doneLabel="Pago" tone="out"
+        status={progress(s.expensePaid, s.expensePlanned, { none: 'Aguardando pagamentos', some: 'Parte já paga', all: 'Tudo pago' })}
+        pending={pending ? `${pending} ${pending === 1 ? 'conta pendente' : 'contas pendentes'}` : null} />
       <div className="filters">
         <label className="search">
           <Search size={16} aria-hidden />
           <input type="search" placeholder="Buscar" aria-label="Buscar despesas" value={query} onChange={(e) => setQuery(e.target.value)} />
         </label>
-        <Segmented<PersonId | 'all'> label="Responsável" value={person} options={PERSON_FILTER} onChange={setPerson} />
+        <Segmented<PersonId | 'all'> label="Responsável" value={person} options={personFilter(person, items.length)} onChange={setPerson} />
         <select aria-label="Situação" value={status} onChange={(e) => setStatus(e.target.value as Status)}>
           <option value="all">Qualquer situação</option><option value="pending">Pendentes</option><option value="paid">Pagas</option>
         </select>
@@ -99,7 +98,7 @@ function MonthExpenses() {
       </div>
 
       {filtering ? (
-        <section className="panel">
+        <section className="panel list">
           <div className="panel-head">
             <h2>{items.length === 1 ? '1 despesa' : `${items.length} despesas`}</h2><Money value={sumBy(items, (o) => o.amount)} />
           </div>
@@ -107,16 +106,16 @@ function MonthExpenses() {
             : <Empty title="Nada encontrado">Ajuste a busca ou os filtros.</Empty>}
         </section>
       ) : (
-        <section className="panel">
+        <section className="panel list">
           {direct.length > 0 && (
             <div className="group">
-              <div className="panel-head"><h2>Contas e gastos</h2><Money value={sumBy(direct, (o) => o.amount)} /></div>
+              <GroupHead title="Contas e gastos" count={direct.length} unit={['lançamento', 'lançamentos']} total={sumBy(direct, (o) => o.amount)} />
               <ul className="rows">{direct.map((o) => <EntryRow key={o.id} item={o} />)}</ul>
             </div>
           )}
           {invoices.length > 0 && (
             <div className="group">
-              <div className="panel-head"><h2>Faturas do mês</h2><Money value={sumBy(invoices, (b) => b.amount)} /></div>
+              <GroupHead title="Faturas do mês" count={invoices.length} unit={['fatura', 'faturas']} total={sumBy(invoices, (b) => b.amount)} />
               {invoices.map((b) => (
                 <div key={b.id} className="invoice-group">
                   <ul className="rows"><BillRow bill={b} /></ul>
@@ -153,7 +152,7 @@ function Installments() {
   }
   return (
     <>
-      <Totals items={[{ label: 'Falta pagar em parcelas', value: sumBy(open, (p) => p.remainingAmount) }]} />
+      <section className="hero"><div className="verdict"><p>Falta pagar em parcelas</p><strong className="num">{formatMoney(sumBy(open, (p) => p.remainingAmount))}</strong></div></section>
       <div className="filters">
         <Segmented label="Situação" value={finished ? 'done' : 'open'} onChange={(v) => setFinished(v === 'done')}
           options={[{ value: 'open', label: `Em andamento (${open.length})` }, { value: 'done', label: `Quitadas (${plans.length - open.length})` }]} />

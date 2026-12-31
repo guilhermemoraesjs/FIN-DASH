@@ -1,7 +1,24 @@
 [
   {
-    "version": "1.1",
+    "version": "1.2",
     "date": null,
+    "title": "Novo visual e marca própria",
+    "news": [
+      "O FIN-DASH ganhou uma marca: símbolo, logotipo e ícone novos, no login, no menu e na tela de início.",
+      "Visual novo em todas as telas, em preto e grafite, com as mesmas cores de sempre nos botões, gráficos e avisos.",
+      "Entradas e Saídas abrem com um resumo: o que falta, o previsto, o que já aconteceu e quantos lançamentos estão pendentes."
+    ],
+    "improvements": [
+      "Cada lista mostra quantos lançamentos tem e quanto somam.",
+      "O título diz de quem são os números: do casal, só Gui ou só Tati.",
+      "O app abre no tema escuro. Em Configurações dá para escolher Clara ou Automática.",
+      "No computador, menu e resumos aproveitam melhor a largura."
+    ],
+    "fixes": []
+  },
+  {
+    "version": "1.1",
+    "date": "2026-12-31",
     "title": "Hoje, a central do dia",
     "news": [
       "Nova aba Hoje, a primeira do app: contas atrasadas, de hoje e de amanhã, com há quantos dias cada uma venceu.",

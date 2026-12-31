@@ -7,7 +7,7 @@ import { formatMoney, type Cents } from '../domain/money';
 import type { Occurrence } from '../domain/types';
 import { Columns } from '../ui/charts';
 import { CategoryIcon } from '../ui/icons';
-import { Empty, Meter, Money, MonthNav, PageHeader } from '../ui/kit';
+import { Empty, GroupHead, Meter, Money, MonthNav, PageHeader } from '../ui/kit';
 import { axisMoney } from './Planning';
 
 const MONTHS = 6;
@@ -59,7 +59,7 @@ export function Uber() {
   };
   return (
     <>
-      <PageHeader title="Uber">
+      <PageHeader title="Uber" scope="gui">
         <MonthNav month={month} today={today} onChange={setMonth} />
         <button className="btn primary desktop-only" onClick={add}>Registrar dia</button>
       </PageHeader>
@@ -94,10 +94,10 @@ export function Uber() {
             </section>
           )}
           <div className="columns">
-            <section className="panel">
+            <section className="panel list">
               {done.length > 0 && (
                 <div className="group">
-                  <div className="panel-head"><h2>Dias trabalhados</h2><Money value={uber.gross} /></div>
+                  <GroupHead title="Dias trabalhados" count={done.length} unit={['registro', 'registros']} total={uber.gross} />
                   <ul className="rows">{done.map(row)}</ul>
                 </div>
               )}
@@ -152,7 +152,7 @@ export function Fuel() {
   };
   return (
     <>
-      <PageHeader title="Gasolina">
+      <PageHeader title="Gasolina" scope="gui">
         <MonthNav month={month} today={today} onChange={setMonth} />
         <button className="btn primary desktop-only" onClick={add}>Registrar abastecimento</button>
       </PageHeader>
@@ -191,10 +191,10 @@ export function Fuel() {
       {(fuel.items.length + fuel.planned.length > 0 || months.some((m) => m.total > 0)) && (
         <div className="columns">
           {fuel.items.length + fuel.planned.length > 0 && (
-            <section className="panel">
+            <section className="panel list">
               {fuel.items.length > 0 && (
                 <div className="group">
-                  <div className="panel-head"><h2>Abastecimentos</h2><Money value={fuel.total} /></div>
+                  <GroupHead title="Abastecimentos" count={fuel.items.length} unit={['registro', 'registros']} total={fuel.total} />
                   <ul className="rows">{fuel.items.map(row)}</ul>
                 </div>
               )}

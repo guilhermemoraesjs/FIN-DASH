@@ -40,7 +40,7 @@ export function EntryRow({ item, showCheck = true, agenda }: { item: Occurrence;
             {item.fuel !== undefined && <em>gasolina de <Money value={item.fuel} /></em>}
             {item.liters !== undefined && <em>{formatLiters(item.liters)}</em>}
             {item.installment && <em>{item.installment.number} de {item.installment.total}</em>}
-            {item.recurring && <Repeat size={12} aria-label="Recorrente" />}
+            {item.recurring && <em className="again"><span className="word">Recorrente </span><Repeat size={12} aria-hidden /></em>}
             {item.tag && <em className="tag">{item.tag}</em>}
           </span>
           {agenda && <span>{[category?.name, item.method && METHOD_LABEL[item.method]].filter(Boolean).join(', ')}</span>}

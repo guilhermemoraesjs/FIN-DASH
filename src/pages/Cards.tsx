@@ -1,4 +1,4 @@
-import { Banknote, Landmark, PiggyBank, Smartphone } from 'lucide-react';
+import { Banknote, ChevronLeft, ChevronRight, Landmark, PiggyBank, Smartphone } from 'lucide-react';
 import { useState } from 'react';
 import { useApp } from '../app/state';
 import { openInvoiceMonth } from '../domain/cards';
@@ -89,7 +89,7 @@ function CardDetail({ card, initial, onEdit }: { card: Card; initial: string; on
     <div className="columns wide-left">
       <section className="panel">
         <div className="invoice-strip" role="group" aria-label="Faturas">
-          <button className="icon-btn" aria-label="Faturas anteriores" onClick={() => setMonth(addMonths(month, -1))}>‹</button>
+          <button className="icon-btn" aria-label="Faturas anteriores" onClick={() => setMonth(addMonths(month, -1))}><ChevronLeft size={18} /></button>
           {strip.map((m) => {
             const i = ledger.invoice(card.id, m)!;
             return (
@@ -99,7 +99,7 @@ function CardDetail({ card, initial, onEdit }: { card: Card; initial: string; on
               </button>
             );
           })}
-          <button className="icon-btn" aria-label="Próximas faturas" onClick={() => setMonth(addMonths(month, 1))}>›</button>
+          <button className="icon-btn" aria-label="Próximas faturas" onClick={() => setMonth(addMonths(month, 1))}><ChevronRight size={18} /></button>
         </div>
         <InvoiceHead invoice={invoice} onPay={() => setPaying(true)} />
         {invoice.items.length ? (
@@ -248,7 +248,7 @@ function Accounts({ onEdit }: { onEdit(account: Account | 'new'): void }) {
           return (
             <li key={a.id} className={cx('row', !a.active && 'settled')}>
               <button className="row-main" onClick={() => onEdit(a)}>
-                <span className="cat-icon"><Icon size={18} strokeWidth={1.8} aria-hidden /></span>
+                <span className="cat-icon"><Icon size={18} aria-hidden /></span>
                 <span className="row-text"><strong>{a.name}</strong><span><em>{a.active ? ACCOUNT_LABEL[a.type] : 'Arquivada'}</em><PersonBadge id={a.person} /></span></span>
                 <span className="plan-side"><small>entrou <Money value={flow.received} /></small><small>saiu <Money value={flow.paid} /></small></span>
               </button>

@@ -1,7 +1,7 @@
-import { Check, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { CalendarDays, Check, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { cloneElement, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { addMonths, monthLabel, monthOf, type Month } from '../domain/dates';
-import { formatMoney, parseMoney, toInput, type Cents } from '../domain/money';
+import { formatMoney, formatPercent, parseMoney, toInput, type Cents } from '../domain/money';
 
 export const cx = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(' ');
 
@@ -9,10 +9,18 @@ export function Money({ value, className }: { value: Cents; className?: string }
   return <span className={cx('num', className)}>{formatMoney(value)}</span>;
 }
 
-export function PageHeader(props: { title: string; subtitle?: string; children?: ReactNode }) {
+/** `scope` diz de quem são os números da tela. */
+export function PageHeader(props: { title: string; subtitle?: string; scope?: 'all' | 'gui' | 'tati'; children?: ReactNode }) {
+  const { scope } = props;
   return (
     <header className="page-header">
-      {props.subtitle ? <div><h1>{props.title}</h1><p className="muted">{props.subtitle}</p></div> : <h1>{props.title}</h1>}
+      <div>
+        <div className="title-line">
+          <h1>{props.title}</h1>
+          {scope && <span className="scope">{scope === 'all' ? 'Conjunto • Gui & Tati' : scope === 'gui' ? 'Só Gui' : 'Só Tati'}</span>}
+        </div>
+        {props.subtitle && <p className="muted">{props.subtitle}</p>}
+      </div>
       {props.children && <div className="page-actions">{props.children}</div>}
     </header>
   );
@@ -28,7 +36,7 @@ export function MonthNav(props: { month: Month; today: string; onChange(month: M
       </button>
       <button className="month-name" onClick={() => onChange(current)}
         title={month === current ? undefined : 'Voltar ao mês atual'} aria-live="polite">
-        {monthLabel(month)}
+        <CalendarDays size={18} aria-hidden />{monthLabel(month)}
       </button>
       <button className="icon-btn" aria-label="Próximo mês" onClick={() => onChange(addMonths(month, 1))}>
         <ChevronRight size={18} />
@@ -40,7 +48,7 @@ export function MonthNav(props: { month: Month; today: string; onChange(month: M
 export function Segmented<T extends string>(props: {
   label: string;
   value: T;
-  options: readonly { value: T; label: string }[];
+  options: readonly { value: T; label: string; count?: number }[];
   onChange(value: T): void;
 }) {
   const name = useId();
@@ -49,7 +57,7 @@ export function Segmented<T extends string>(props: {
       {props.options.map((o) => (
         <label key={o.value} className={cx(o.value === props.value && 'on')}>
           <input type="radio" name={name} checked={o.value === props.value} onChange={() => props.onChange(o.value)} />
-          <span>{o.label}</span>
+          <span>{o.label}{o.count !== undefined && ` (${o.count})`}</span>
         </label>
       ))}
     </div>
@@ -170,7 +178,7 @@ export function Empty(props: { title: string; children?: ReactNode; action?: Rea
   );
 }
 
-export function Meter(props: { value: number; label: string; tone?: 'accent' | 'warn' | 'bad' | 'good' }) {
+export function Meter(props: { value: number; label: string; tone?: 'accent' | 'out' | 'warn' | 'bad' | 'good' }) {
   const ratio = Math.max(0, Math.min(1, props.value || 0));
   return (
     <div className={cx('meter', props.tone ?? 'accent')} role="meter" aria-label={props.label}
@@ -180,11 +188,41 @@ export function Meter(props: { value: number; label: string; tone?: 'accent' | '
   );
 }
 
+/** Resumo no topo de uma lista: o que falta em destaque, o previsto, o que já aconteceu e o andamento. */
+export function Summary(props: { label: string; value: Cents; planned: Cents; done: Cents; doneLabel: string; status: string; pending: string | null; tone?: 'out' }) {
+  const ratio = props.planned > 0 ? props.done / props.planned : 0;
+  return (
+    <section className="hero summary">
+      <p>{props.label}</p>
+      <strong className="num">{formatMoney(props.value)}</strong>
+      <dl>
+        <div><dt>Previsto no mês</dt><dd><Money value={props.planned} /></dd></div>
+        <div><dt>{props.doneLabel}</dt><dd><Money value={props.done} /></dd><small>{formatPercent(ratio)} do total</small></div>
+      </dl>
+      <Meter value={ratio} label={props.doneLabel} tone={props.tone} />
+      <p className="summary-foot">
+        <span><i className={cx(ratio > 0 && 'on')} aria-hidden />{props.status}</span>
+        {props.pending && <span className="pill">{props.pending}</span>}
+      </p>
+    </section>
+  );
+}
+
+/** Título de um grupo de linhas, com a quantidade e o total. */
+export function GroupHead(props: { title: string; count: number; unit: readonly [string, string]; total: Cents }) {
+  return (
+    <div className="panel-head">
+      <h2>{props.title}</h2>
+      <span className="group-total">{props.count} {props.unit[props.count === 1 ? 0 : 1]} • <Money value={props.total} /></span>
+    </div>
+  );
+}
+
 export function CheckButton(props: { checked: boolean; label: string; onClick(): void; disabled?: boolean }) {
   return (
     <button className={cx('check', props.checked && 'on')} aria-pressed={props.checked} aria-label={props.label}
       title={props.label} disabled={props.disabled} onClick={props.onClick}>
-      <span><Check size={14} strokeWidth={3} /></span>
+      <span><Check size={14} /></span>
     </button>
   );
 }

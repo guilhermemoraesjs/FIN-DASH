@@ -38,7 +38,7 @@ export function Reports() {
 
   return (
     <>
-      <PageHeader title="Relatórios"><MonthNav month={month} today={today} onChange={setMonth} /></PageHeader>
+      <PageHeader title="Relatórios" scope="all"><MonthNav month={month} today={today} onChange={setMonth} /></PageHeader>
       <div className="filters">
         <Segmented<'3' | '6' | '12'> label="Período" value={span} onChange={setSpan}
           options={[{ value: '3', label: '3 meses' }, { value: '6', label: '6 meses' }, { value: '12', label: '12 meses' }]} />

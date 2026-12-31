@@ -1,5 +1,5 @@
 import {
-  ArrowDownLeft, ArrowUpRight, CalendarCheck, CalendarRange, Car, ChartNoAxesColumn, CreditCard, Ellipsis, Fuel as FuelIcon, House, Plus,
+  ArrowDownLeft, ArrowUpRight, CalendarRange, Car, ChartNoAxesColumn, CreditCard, Ellipsis, Fuel as FuelIcon, House, LayoutGrid, Plus,
   Settings as SettingsIcon, Target, type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -16,12 +16,13 @@ import { Today } from '../pages/Today';
 import { EntryEditor } from '../ui/EntryEditor';
 import { QuickEditor } from '../ui/QuickEditor';
 import { cx, Sheet } from '../ui/kit';
+import { Logo } from '../ui/Logo';
 import { Notices } from '../ui/Notices';
 import { useApp } from './state';
 
 const MODULES: { id: string; label: string; short?: string; icon: LucideIcon; primary?: boolean; daily?: boolean }[] = [
-  { id: 'hoje', label: 'Hoje', icon: CalendarCheck, primary: true },
-  { id: 'inicio', label: 'Visão geral', icon: House },
+  { id: 'hoje', label: 'Hoje', icon: House, primary: true },
+  { id: 'inicio', label: 'Visão geral', icon: LayoutGrid },
   { id: 'entradas', label: 'Entradas', icon: ArrowDownLeft, primary: true },
   { id: 'saidas', label: 'Saídas', icon: ArrowUpRight, primary: true },
   { id: 'uber', label: 'Uber', icon: Car, daily: true },
@@ -87,11 +88,11 @@ export function App() {
     <div className="app">
       <a className="skip" href="#conteudo" onClick={(e) => { e.preventDefault(); main.current?.focus(); }}>Ir para o conteúdo</a>
       <nav className="sidebar" aria-label="Módulos">
-        <span className="brand">FIN<b>DASH</b></span>
+        <Logo /><Logo full />
         <button className="btn primary add" onClick={() => setMenu('add')}><Plus size={18} /><span>Novo lançamento</span></button>
         {MODULES.map((m) => (
           <a key={m.id} href={hrefOf(m.id)} aria-current={m.id === page ? 'page' : undefined} title={m.label}>
-            <m.icon size={19} strokeWidth={1.8} aria-hidden /><span>{m.label}</span>{mark(m.id === 'config')}
+            <m.icon size={19} aria-hidden /><span>{m.label}</span>{mark(m.id === 'config')}
           </a>
         ))}
       </nav>
@@ -99,6 +100,7 @@ export function App() {
       <main id="conteudo" ref={main} tabIndex={-1}>
         <Notices />
         <div key={page} className="page">
+          {page === 'hoje' && <Logo full className="mobile-brand" />}
           {page === 'hoje' && <Today />}
           {page === 'inicio' && <Overview />}
           {page === 'entradas' && <Incomes />}
@@ -117,11 +119,11 @@ export function App() {
       <nav className="tabbar" aria-label="Módulos">
         {MODULES.filter((m) => m.primary).map((m) => (
           <a key={m.id} href={`#/${m.id}`} aria-current={m.id === page ? 'page' : undefined}>
-            <m.icon size={22} strokeWidth={1.8} aria-hidden /><span>{m.short ?? m.label}</span>
+            <m.icon size={22} aria-hidden /><span>{m.short ?? m.label}</span>
           </a>
         ))}
         <button className={cx(!module.primary && 'on')} onClick={() => setMenu('more')} aria-haspopup="dialog">
-          <Ellipsis size={22} strokeWidth={1.8} aria-hidden /><span>Mais{mark(true)}</span>
+          <Ellipsis size={22} aria-hidden /><span>Mais{mark(true)}</span>
         </button>
       </nav>
 
@@ -140,7 +142,7 @@ export function App() {
           <div className="more-list">
             {MORE.map((m) => (
               <a key={m.id} href={hrefOf(m.id)} onClick={() => setMenu(null)} aria-current={m.id === page ? 'page' : undefined}>
-                <m.icon size={20} strokeWidth={1.8} aria-hidden />{m.label}{mark(m.id === 'config')}
+                <m.icon size={20} aria-hidden />{m.label}{mark(m.id === 'config')}
               </a>
             ))}
           </div>

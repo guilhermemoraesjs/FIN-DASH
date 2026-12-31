@@ -21,7 +21,7 @@ export function BillRow({ bill, agenda }: { bill: Bill; agenda?: boolean }) {
         label={paid ? `Fatura ${invoice.card.name} paga` : `Pagar fatura ${invoice.card.name}`}
         onClick={() => setPaying(true)} />
       <a className="row-main" href={`#/cartoes/${invoice.card.id}/${invoice.month}`}>
-        <span className="cat-icon"><CreditCard size={18} strokeWidth={1.8} aria-hidden /></span>
+        <span className="cat-icon"><CreditCard size={18} aria-hidden /></span>
         <span className="row-text">
           <strong>Fatura {invoice.card.name}</strong>
           <span>

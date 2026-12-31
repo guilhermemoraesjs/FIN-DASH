@@ -57,7 +57,7 @@ try {
     await register({ Data: date, 'Valor total pago': amount, ...(liters ? { 'Litros (opcional)': liters } : {}) });
     await submit();
   };
-  const totals = async (path, title) => { await go(path, title); return text(page.locator('.totals')); };
+  const totals = async (path, title) => { await go(path, title); return text(page.locator('.summary')); };
 
   await step('três dias de Uber: total, gasolina, líquido, dias e médias', async () => {
     await go('uber', 'Uber');
@@ -113,7 +113,7 @@ try {
     await page.getByText('Nubank, fatura de fevereiro').waitFor();
     assert.match(await totals('saidas', 'Saídas'), /Previsto no mês R\$ 300,00/);
     await page.getByRole('button', { name: 'Próximo mês' }).click();
-    assert.match(await text(page.locator('.totals')), /Previsto no mês R\$ 80,00/);
+    assert.match(await text(page.locator('.summary')), /Previsto no mês R\$ 80,00/);
     await go('gasolina', 'Gasolina');
     await page.getByText('Nenhum abastecimento em fevereiro').waitFor();
     await page.getByRole('button', { name: 'Mês anterior' }).click();
@@ -193,7 +193,7 @@ try {
     await dialog.getByText('Líquido estimado de').waitFor();
     await shot('formulario-completo');
     await submit('Salvar');
-    assert.match(await text(page.locator('.totals')), /Recebido R\$ 570,00/);
+    assert.match(await text(page.locator('.summary')), /Recebido R\$ 570,00/);
     await go('saidas', 'Saídas');
     await page.getByRole('button', { name: 'Mês anterior' }).click();
     await page.getByRole('button', { name: 'Próximo mês' }).click();

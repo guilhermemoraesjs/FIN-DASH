@@ -5,6 +5,7 @@ import { SyncStore } from '../data/sync';
 import { createDeviceVault, createMemoryVault, type Vault } from '../data/vault';
 import { today } from '../domain/dates';
 import type { PersonId } from '../domain/types';
+import { Splash } from '../ui/Logo';
 import { App } from './App';
 import { AppProvider } from './state';
 
@@ -23,10 +24,6 @@ const lock = navigator.locks && (async <T,>(run: () => Promise<T>) => await navi
 const within = <T,>(ms: number, work: Promise<T>) =>
   Promise.race([work, new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), ms))]);
 const restart = () => location.replace(location.pathname + location.search);
-
-export function Splash({ children }: { children?: React.ReactNode }) {
-  return <div className="splash"><span className="brand">FIN<b>DASH</b></span>{children ?? <span className="spinner" role="status" aria-label="Carregando" />}</div>;
-}
 
 /** Só abre os dados para quem está na lista `members` do Firestore. */
 export function Gate() {
