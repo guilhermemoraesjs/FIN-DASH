@@ -116,7 +116,8 @@ function GoalSheet({ goal, onClose, onEdit }: { goal: Goal; onClose(): void; onE
 }
 
 function GoalForm({ goal, onClose, onDeleted }: { goal: Goal | null; onClose(): void; onDeleted(): void }) {
-  const { ledger, today, run } = useApp();
+  const { ledger: live, today, run } = useApp();
+  const [ledger] = useState(live);
   const [form, setForm] = useState<Goal>(goal ?? {
     id: crypto.randomUUID(), name: '', type: 'reserve', target: 0, initial: 0, deadline: null, archived: false, createdAt: new Date().toISOString(),
   });
@@ -135,10 +136,10 @@ function GoalForm({ goal, onClose, onDeleted }: { goal: Goal | null; onClose(): 
       onSubmit={() => {
         setTried(true);
         if (Object.values(errors).some(Boolean)) return;
-        if (run(() => [{ type: 'set', collection: 'goals', doc: { ...form, name: form.name.trim() } }], 'Meta salva')) onClose();
+        if (run(() => [{ type: 'set', collection: 'goals', doc: { ...form, name: form.name.trim() } }], 'Meta salva', ledger)) onClose();
       }}
       footer={<>
-        {goal && <button type="button" className="btn text danger" onClick={() => { if (run(() => deleteGoal(goal, ledger), 'Meta apagada')) onDeleted(); }}>Apagar</button>}
+        {goal && <button type="button" className="btn text danger" onClick={() => { if (run(() => deleteGoal(goal, ledger), 'Meta apagada', ledger)) onDeleted(); }}>Apagar</button>}
         <button className="btn primary grow">Salvar</button>
       </>}>
       <div className="form-grid">

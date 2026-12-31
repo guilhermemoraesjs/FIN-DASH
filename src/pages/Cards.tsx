@@ -2,6 +2,7 @@ import { Banknote, Landmark, PiggyBank, Smartphone } from 'lucide-react';
 import { useState } from 'react';
 import { useApp } from '../app/state';
 import { openInvoiceMonth } from '../domain/cards';
+import { changeCycle } from '../domain/commands';
 import { addMonths, dayLabel, fullDate, isMonth, monthLabel, monthName, monthOf, monthRange, monthTiny } from '../domain/dates';
 import { ACCOUNT_LABEL } from '../domain/labels';
 import type { Invoice, InvoiceStatus } from '../domain/ledger';
@@ -137,7 +138,7 @@ function InvoiceHead({ invoice, onPay }: { invoice: Invoice; onPay(): void }) {
           Fecha em {dayLabel(invoice.closing)}, vence em {dayLabel(invoice.due)}
           {invoice.paid > 0 && invoice.pending > 0 && <>. Pago <Money value={invoice.paid} />, falta <Money value={invoice.pending} /></>}
         </span>
-        {invoice.credit > 0 && <span className="note">Foi pago <Money value={invoice.credit} /> além do total atual. Confira se alguma compra foi apagada.</span>}
+        {invoice.credit > 0 && <span className="note">Foi pago <Money value={invoice.credit} /> além do total atual. Confira se alguma compra foi apagada ou se um pagamento foi registrado duas vezes.</span>}
       </div>
       {invoice.pending > 0 && <button className="btn primary" onClick={onPay}>Pagar fatura</button>}
     </div>
@@ -163,8 +164,12 @@ function Payments({ invoice }: { invoice: Invoice }) {
   );
 }
 
+/** Tudo menos os dias, que mudam só por `changeCycle`. */
+const rest = ({ closingDay: _c, dueDay: _d, past: _p, ...card }: Card) => card;
+
 function CardForm({ card, onClose }: { card: Card | null; onClose(): void }) {
-  const { ledger, me, run } = useApp();
+  const { ledger: live, me, today, run } = useApp();
+  const [ledger] = useState(live);
   const [form, setForm] = useState<Card>(card ?? {
     id: crypto.randomUUID(), name: '', institution: '', limit: 0, closingDay: 0, dueDay: 0, person: me, active: true, color: 'graphite',
   });
@@ -185,12 +190,14 @@ function CardForm({ card, onClose }: { card: Card | null; onClose(): void }) {
       onSubmit={() => {
         setTried(true);
         if (Object.values(errors).some(Boolean)) return;
-        const doc = { ...form, name: form.name.trim(), institution: form.institution.trim() };
-        if (run(() => [{ type: 'set', collection: 'cards', doc }], 'Cartão salvo')) onClose();
+        const next = { ...form, name: form.name.trim(), institution: form.institution.trim() };
+        const doc = cycleChanged
+          ? { ...changeCycle(card, form.closingDay, form.dueDay, today), ...rest(next) } : next;
+        if (run(() => [{ type: 'set', collection: 'cards', doc }], 'Cartão salvo', ledger)) onClose();
       }}
       footer={<>
         {card && uses === 0 && <button type="button" className="btn text danger" onClick={() => {
-          if (run(() => [{ type: 'delete', collection: 'cards', id: card.id }], 'Cartão apagado')) onClose();
+          if (run(() => [{ type: 'delete', collection: 'cards', id: card.id }], 'Cartão apagado', ledger)) onClose();
         }}>Apagar</button>}
         <button className="btn primary grow">Salvar</button>
       </>}>
@@ -211,7 +218,7 @@ function CardForm({ card, onClose }: { card: Card | null; onClose(): void }) {
           </div>
         </div>
       </div>
-      {cycleChanged && <p className="note">As datas novas valem para as próximas compras. O que já foi lançado continua na mesma fatura.</p>}
+      {cycleChanged && <p className="note">As faturas até {monthLabel(openInvoiceMonth(today, card)).toLowerCase()} continuam com as datas atuais. As novas valem a partir da seguinte, e o que já foi lançado não muda de fatura.</p>}
       {card && <section className="form-section"><Switch label="Cartão ativo" checked={form.active} onChange={(active) => set({ active })} />
         {uses > 0 && <p className="field-hint">Este cartão tem lançamentos, por isso pode ser desativado, mas não apagado.</p>}</section>}
     </Sheet>
@@ -257,7 +264,8 @@ function Accounts({ onEdit }: { onEdit(account: Account | 'new'): void }) {
 }
 
 function AccountForm({ account, onClose }: { account: Account | null; onClose(): void }) {
-  const { ledger, me, run } = useApp();
+  const { ledger: live, me, run } = useApp();
+  const [ledger] = useState(live);
   const [form, setForm] = useState<Account>(account ?? { id: crypto.randomUUID(), name: '', institution: '', type: 'checking', person: me, active: true });
   const [tried, setTried] = useState(false);
   const set = (patch: Partial<Account>) => setForm({ ...form, ...patch });
@@ -267,11 +275,11 @@ function AccountForm({ account, onClose }: { account: Account | null; onClose():
       onSubmit={() => {
         setTried(true);
         if (!form.name.trim()) return;
-        if (run(() => [{ type: 'set', collection: 'accounts', doc: { ...form, name: form.name.trim() } }], 'Conta salva')) onClose();
+        if (run(() => [{ type: 'set', collection: 'accounts', doc: { ...form, name: form.name.trim() } }], 'Conta salva', ledger)) onClose();
       }}
       footer={<>
         {account && uses === 0 && <button type="button" className="btn text danger" onClick={() => {
-          if (run(() => [{ type: 'delete', collection: 'accounts', id: account.id }], 'Conta apagada')) onClose();
+          if (run(() => [{ type: 'delete', collection: 'accounts', id: account.id }], 'Conta apagada', ledger)) onClose();
         }}>Apagar</button>}
         <button className="btn primary grow">Salvar</button>
       </>}>

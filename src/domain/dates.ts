@@ -37,13 +37,12 @@ export const weekdayOf = (date: ISODate): number =>
 
 export const isDate = (value: unknown): value is ISODate =>
   typeof value === 'string' &&
-  /^\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(value) &&
-  Number(value.slice(0, 4)) >= 2000 &&
+  /^20\d{2}-(0[1-9]|1[0-2])-\d{2}$/.test(value) &&
   dayOf(value) >= 1 &&
   dayOf(value) <= daysInMonth(monthOf(value));
 
 export const isMonth = (value: unknown): value is Month =>
-  typeof value === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(value);
+  typeof value === 'string' && /^20\d{2}-(0[1-9]|1[0-2])$/.test(value);
 
 const NAMES = [
   'janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho',

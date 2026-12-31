@@ -223,7 +223,8 @@ export class Ledger {
   /** Compromissos do mês, sem repetir: compras do cartão aparecem dentro da fatura. */
   bills(month: Month): Bill[] {
     const direct = this.expenses(month)
-      .filter((o) => !o.cardId)
+      // Sem o cartão não há fatura; a compra ainda precisa aparecer na soma.
+      .filter((o) => !this.card(o.cardId))
       .map((occurrence): Bill => ({
         type: 'expense', id: occurrence.id, date: occurrence.date, amount: occurrence.amount,
         pending: occurrence.settled ? 0 : occurrence.amount, occurrence,

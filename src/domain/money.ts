@@ -1,5 +1,6 @@
 /** Todo valor monetário do sistema é um inteiro em centavos. */
 export type Cents = number;
+export const MAX_AMOUNT: Cents = 100_000_000_00;
 
 const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const brlWhole = new Intl.NumberFormat('pt-BR', {

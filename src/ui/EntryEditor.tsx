@@ -17,7 +17,9 @@ const options = <T extends string>(labels: Record<T, string>) =>
 const personOptions = PEOPLE.map((p) => ({ value: p.id, label: p.name }));
 
 export function EntryEditor({ request }: { request: EditorRequest }) {
-  const { ledger, today, month, me, run, closeEditor } = useApp();
+  const { ledger: live, today, month, me, run, closeEditor } = useApp();
+  // O painel inteiro trabalha sobre o que a pessoa viu ao abrir; diferenças são tratadas no envio.
+  const [ledger] = useState(live);
   const editing = request.mode === 'edit' ? request.item : null;
   const kind = editing?.kind ?? (request.mode === 'new' ? request.kind : 'expense');
   const isExpense = kind === 'expense';
@@ -57,7 +59,7 @@ export function EntryEditor({ request }: { request: EditorRequest }) {
   };
 
   const errors: Errors = submitted
-    ? { ...validateDraft(inSeries ? { ...draft, repeat: 'none' } : draft, ledger), ...serverErrors } : serverErrors;
+    ? { ...validateDraft(inSeries ? { ...draft, repeat: 'none' } : draft, ledger, editing?.date), ...serverErrors } : serverErrors;
   const onCredit = draft.method === 'credit';
   const card = onCredit ? ledger.card(draft.cardId) : undefined;
   const autoInvoice = card && isDate(draft.date) ? invoiceMonthFor(draft.date, card) : null;
@@ -70,7 +72,7 @@ export function EntryEditor({ request }: { request: EditorRequest }) {
   const save = () => {
     setSubmitted(true);
     const checked = inSeries ? { ...draft, repeat: 'none' as const } : draft;
-    if (Object.keys(validateDraft(checked, ledger)).length) return;
+    if (Object.keys(validateDraft(checked, ledger, editing?.date)).length) return;
     const ok = run(() => {
       try {
         return editing ? updateEntry(editing, draft, scope, ledger) : createEntry(draft, ledger);
@@ -78,12 +80,12 @@ export function EntryEditor({ request }: { request: EditorRequest }) {
         if (e instanceof ValidationError) setServerErrors(e.errors);
         throw e;
       }
-    }, editing ? 'Alteração salva' : isExpense ? 'Despesa adicionada' : 'Entrada adicionada');
+    }, editing ? 'Alteração salva' : isExpense ? 'Despesa adicionada' : 'Entrada adicionada', ledger);
     if (ok) closeEditor();
   };
 
   const remove = (which: Scope) => {
-    if (run(() => deleteEntry(editing!, which, ledger), 'Lançamento apagado')) closeEditor();
+    if (run(() => deleteEntry(editing!, which, ledger), 'Lançamento apagado', ledger)) closeEditor();
   };
 
   if (deleting && editing) {

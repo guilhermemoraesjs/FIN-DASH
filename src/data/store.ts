@@ -1,17 +1,49 @@
+import type { Change } from '../domain/merge';
 import type { Database, Op } from '../domain/types';
+import type { RestoreMarker } from './remote';
+import type { RestorePlan } from './restore';
 
 export type SyncState = 'synced' | 'saving' | 'offline';
 
-/** Contrato de persistência. A interface não sabe se os dados estão no Firebase ou no aparelho. */
+export interface RestoreStatus {
+  /** running = agora, neste aparelho; stopped = parou no meio aqui; elsewhere = parou em outro aparelho. */
+  step: 'running' | 'stopped' | 'elsewhere';
+  mode: 'apply' | 'undo';
+  done: number;
+  total: number;
+  by: RestoreMarker['by'];
+}
+
+export interface Snapshot {
+  /** O que a pessoa vê: servidor mais o que ela ainda não enviou. */
+  db: Database;
+  sync: SyncState;
+  /** Alterações que só existem neste aparelho. */
+  pending: number;
+  /** Alterações que dependem de uma decisão. */
+  problems: Change[];
+  restore: RestoreStatus | null;
+}
+
+export type RestoreOutcome =
+  | { result: 'done' }
+  /** Nada mudou: ou nada chegou a ser gravado, ou foi tudo desfeito. */
+  | { result: 'undone'; reason: string; kept: number }
+  /** Parou no meio e não deu para desfazer agora. */
+  | { result: 'stopped'; reason: string };
+
+/** Contrato de persistência usado pela interface. */
 export interface Store {
-  /** Chama `onData` com o banco completo a cada mudança, inclusive as feitas no outro aparelho. */
-  subscribe(
-    onData: (db: Database) => void,
-    onSync: (state: SyncState) => void,
-    onError: (error: Error) => void,
-  ): () => void;
-  /** Aplica tudo ou nada. */
-  commit(ops: Op[]): Promise<void>;
+  /** Se só há memória, fechar a página perde o que não foi enviado. */
+  readonly durable: boolean;
+  subscribe(onChange: (snapshot: Snapshot) => void, onError: (error: Error) => void): () => void;
+  commit(change: Change): void;
+  resolve(id: string, choice: 'mine' | 'theirs'): void;
+  /** Compara com o servidor sem gravar nada. */
+  planRestore(backup: Database): Promise<RestorePlan>;
+  restore(plan: RestorePlan): Promise<RestoreOutcome>;
+  /** Continua ou desfaz uma restauração que parou no meio neste aparelho. */
+  finishRestore(mode: 'apply' | 'undo'): Promise<RestoreOutcome>;
 }
 
 export function applyOps(db: Database, ops: Op[]): Database {
@@ -23,4 +55,3 @@ export function applyOps(db: Database, ops: Op[]): Database {
   }
   return next as unknown as Database;
 }
-

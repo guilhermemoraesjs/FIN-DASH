@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { invoiceDates, invoiceMonthFor } from '../src/domain/cards';
 import {
-  contribute, createEntry, deleteContribution, deleteEntry, draftFrom, payInvoice, setSettled, updateEntry,
+  changeCycle, contribute, createEntry, deleteContribution, deleteEntry, draftFrom, payInvoice, setSettled, updateEntry,
   validateDraft,
 } from '../src/domain/commands';
 import { addMonths, isDate, monthRange } from '../src/domain/dates';
@@ -140,16 +140,62 @@ describe('cartões', () => {
     expect(sim.ledger.expenses('2026-07')[0].settled).toBe(true);
     expect(sim.ledger.bills('2026-07')).toHaveLength(1);
   });
-  it('trata pagamento parcial, recusa excesso e o mesmo pagamento em dois aparelhos', () => {
+  it('trata pagamento parcial e recusa excesso', () => {
     const sim = new Sim().run((l) => createEntry(expense({ ...credit, amount: 30000 }), l));
     const invoice = sim.ledger.invoice('nu', '2026-07')!;
     expect(() => payInvoice(invoice, 30001, '2026-07-10', null, sim.today)).toThrow();
-    const first = payInvoice(invoice, 10000, '2026-07-10', null, sim.today);
-    const simultaneous = payInvoice(invoice, 10000, '2026-07-10', null, sim.today);
-    sim.run(() => first).run(() => simultaneous);
+    sim.run(() => payInvoice(invoice, 10000, '2026-07-10', null, sim.today));
     expect(sim.ledger.invoice('nu', '2026-07')).toMatchObject({ paid: 10000, pending: 20000, status: 'open' });
     sim.run((l) => payInvoice(l.invoice('nu', '2026-07')!, 20000, '2026-07-10', null, l.today));
     expect(sim.ledger.invoice('nu', '2026-07')!.status).toBe('paid');
+  });
+  it('dois pagamentos feitos ao mesmo tempo, em aparelhos diferentes, são somados', () => {
+    const sim = new Sim().run((l) => createEntry(expense({ ...credit, amount: 30000 }), l));
+    const invoice = sim.ledger.invoice('nu', '2026-07')!;
+    const both = [10000, 20000].map((amount) => payInvoice(invoice, amount, '2026-07-10', null, sim.today));
+    both.forEach((ops) => sim.run(() => ops));
+    expect(sim.ledger.invoice('nu', '2026-07')).toMatchObject({ paid: 30000, pending: 0, status: 'paid' });
+  });
+  it('trocar fechamento e vencimento não muda as datas das faturas antigas', () => {
+    const changed = changeCycle(card, 28, 5, '2026-07-10');
+    for (const month of ['2026-05', '2026-06', '2026-07']) expect(invoiceDates(month, changed)).toEqual(invoiceDates(month, card));
+    expect(invoiceDates('2026-08', changed)).toEqual({ closing: '2026-07-28', due: '2026-08-05' });
+    // Compra de hoje ainda usa a fatura aberta; a de depois do fechamento já segue os dias novos.
+    expect(invoiceMonthFor('2026-07-10', changed)).toBe('2026-07');
+    expect(invoiceMonthFor('2026-07-20', changed)).toBe('2026-08');
+    // Corrigir de novo no mesmo dia não cria um período que nunca valeu.
+    const fixed = changeCycle(changed, 27, 4, '2026-07-10');
+    expect(fixed.past).toEqual(changed.past);
+    expect(changeCycle(fixed, 10, 20, '2026-09-01').past).toHaveLength(2);
+  });
+  it('fatura atrasada continua atrasada depois de trocar o vencimento', () => {
+    const sim = new Sim('2026-07-25').run((l) => createEntry(expense({ ...credit, date: '2026-07-10' }), l));
+    sim.db = { ...sim.db, cards: [changeCycle(card, 20, 30, '2026-07-25')] };
+    expect(sim.ledger.invoice('nu', '2026-07')).toMatchObject({ due: '2026-07-22', status: 'overdue' });
+  });
+  it('fechamento no dia 31 vale o último dia dos meses curtos', () => {
+    const c31 = { closingDay: 31, dueDay: 10 };
+    expect(invoiceMonthFor('2026-02-27', c31)).toBe('2026-03');
+    expect(invoiceMonthFor('2026-02-28', c31)).toBe('2026-04');
+    expect(invoiceMonthFor('2026-04-30', c31)).toBe('2026-06');
+    expect(invoiceMonthFor('2026-03-30', c31)).toBe('2026-04');
+    expect(invoiceMonthFor('2026-03-31', c31)).toBe('2026-05');
+  });
+  it('em qualquer ciclo e data, a compra cai na primeira fatura que ainda não fechou', () => {
+    for (let closingDay = 1; closingDay <= 31; closingDay++) for (const dueDay of [1, 5, 15, 28, 31]) {
+      if (closingDay === dueDay) continue;
+      const cycle = { closingDay, dueDay };
+      for (const date of ['2026-01-31', '2026-02-01', '2026-02-28', '2028-02-29', '2026-04-30', '2026-12-31', '2026-06-15']) {
+        const month = invoiceMonthFor(date, cycle);
+        expect(invoiceDates(month, cycle).closing > date).toBe(true);
+        expect(invoiceDates(addMonths(month, -1), cycle).closing <= date).toBe(true);
+      }
+    }
+  });
+  it('compra cujo cartão sumiu continua na soma do mês', () => {
+    const sim = new Sim().run((l) => createEntry(expense({ ...credit, amount: 30000 }), l));
+    sim.db = { ...sim.db, cards: [] };
+    expect(sim.ledger.summary('2026-07').expensePlanned).toBe(30000);
   });
   it('parcela na fatura certa mesmo com meses curtos', () => {
     const edge = { ...card, closingDay: 30, dueDay: 7 };
@@ -254,6 +300,14 @@ describe('validação', () => {
     expect(errors(expense({ settled: true, settledOn: '2026-07-11' }))).toEqual(['settledOn']);
     expect(errors(expense({ repeat: 'installments', installments: 1 }))).toEqual(['installments']);
     expect(errors(expense({ repeat: 'recurring', endMonth: '2026-06' }))).toEqual(['endMonth']);
+  });
+  it('recusa ano digitado errado, mas deixa editar uma parcela distante', () => {
+    for (const date of ['2206-07-10', '9999-07-10', '1926-07-10', '2062-07-10']) expect(errors(expense({ date }))).toEqual(['date']);
+    expect(errors(expense({ date: '2036-07-10' }))).toEqual([]);
+    const sim = new Sim().run((l) => createEntry(expense({ repeat: 'installments', installments: 360, amount: 360000 }), l));
+    const far = sim.ledger.expenses('2050-07')[0];
+    sim.run((l) => updateEntry(far, { ...draftFrom(far), amount: 2000 }, 'one', l));
+    expect(sim.ledger.summary('2050-07').expensePlanned).toBe(2000);
   });
 });
 

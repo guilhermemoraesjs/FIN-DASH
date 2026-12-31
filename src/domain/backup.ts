@@ -1,17 +1,16 @@
-import { fullDate, isDate, isMonth } from './dates';
+import { fullDate } from './dates';
 import { METHOD_LABEL, NATURE_LABEL } from './labels';
 import type { Ledger } from './ledger';
 import type { Month } from './dates';
-import { COLLECTIONS, emptyDatabase, personName, type Database, type Op } from './types';
+import { findProblems } from './schema';
+import { COLLECTIONS, personName, type Database } from './types';
 
 export const SCHEMA_VERSION = 1;
 
 export const exportBackup = (db: Database): string =>
   JSON.stringify({ app: 'fin-dash', version: SCHEMA_VERSION, exportedAt: new Date().toISOString(), data: db }, null, 2);
 
-const amountOk = (value: unknown) => Number.isSafeInteger(value) && (value as number) > 0;
-
-/** Recusa o arquivo inteiro se algo não fizer sentido: nunca restaura pela metade. */
+/** Confere o arquivo inteiro antes de qualquer gravação e diz o que está errado. */
 export function parseBackup(text: string): Database {
   let parsed: { app?: unknown; version?: unknown; data?: Record<string, unknown> };
   try {
@@ -22,30 +21,21 @@ export function parseBackup(text: string): Database {
   if (parsed?.app !== 'fin-dash' || typeof parsed.data !== 'object' || !parsed.data) {
     throw new Error('O arquivo não é um backup do FIN-DASH.');
   }
-  if (typeof parsed.version !== 'number' || parsed.version > SCHEMA_VERSION) {
+  const { data, version } = parsed;
+  if (typeof version !== 'number' || version > SCHEMA_VERSION) {
     throw new Error('Este backup veio de uma versão mais nova do app. Atualize a página e tente de novo.');
   }
-  const db = emptyDatabase();
-  for (const name of COLLECTIONS) {
-    const docs = parsed.data[name] ?? [];
-    const valid = Array.isArray(docs) &&
-      docs.every((d) => d && typeof d.id === 'string' && /^[\w-]+$/.test(d.id));
-    if (!valid) throw new Error('O backup está incompleto ou foi alterado.');
-    (db[name] as unknown[]) = docs;
+  if (!COLLECTIONS.every((name) => Array.isArray(data[name])) || Object.keys(data).length !== COLLECTIONS.length) {
+    throw new Error('O backup está incompleto ou foi alterado. Nada foi restaurado.');
   }
-  const consistent =
-    db.entries.every((e) => amountOk(e.amount) && isDate(e.date)) &&
-    db.series.every((s) => isMonth(s.startMonth) && s.intervalMonths > 0 && Array.isArray(s.revisions) &&
-      s.revisions.length > 0 && s.revisions.every((r) => amountOk(r.amount))) &&
-    db.payments.every((p) => amountOk(p.amount) && isMonth(p.invoiceMonth));
-  if (!consistent) throw new Error('O backup tem lançamentos inválidos e não foi restaurado.');
+  const db = data as unknown as Database;
+  const problems = findProblems(db);
+  if (problems.length) {
+    const more = problems.length > 1 ? ` (e mais ${problems.length - 1})` : '';
+    throw new Error(`O backup tem registros inválidos e nada foi restaurado. ${problems[0]}${more}.`);
+  }
   return db;
 }
-
-/** Restaurar acrescenta e atualiza; não apaga o que só existe no app. */
-export const restoreOps = (db: Database): Op[] =>
-  COLLECTIONS.flatMap((collection) =>
-    db[collection].map((doc) => ({ type: 'set', collection, doc }) as Op));
 
 /** Aspas e proteção contra fórmulas ao abrir em planilhas. */
 function cell(value: string): string {

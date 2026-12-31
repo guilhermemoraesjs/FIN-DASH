@@ -78,6 +78,8 @@ main { padding: calc(20px + env(safe-area-inset-top)) 16px calc(150px + env(safe
 .month-name { min-width: 128px; text-align: center; font-weight: 600; font-size: 14px; min-height: 36px; }
 .icon-btn { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; flex: none; color: var(--ink-2); }
 .icon-btn.filled { background: var(--fill); width: 30px; height: 30px; }
+.banner { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; max-width: 1120px; margin: 0 auto 12px; padding: 10px 14px; border-radius: 14px; background: var(--fill); font-size: 14px; } .banner span { flex: 1 1 220px; } .banner.bad { background: var(--bad-soft); } .banner svg { color: var(--bad); flex: none; } .banner .btn { flex: none; }
+.compare { width: 100%; border-collapse: collapse; font-size: 14px; } .compare th, .compare td { text-align: left; padding: 8px 8px 8px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; vertical-align: top; } .compare th { color: var(--ink-2); font-weight: 500; }
 .offline { display: flex; align-items: center; gap: 6px; max-width: 1120px; margin: 0 auto 12px; font-size: 13px; color: var(--ink-2); }
 
 /* Superfícies */
@@ -162,7 +164,7 @@ main { padding: calc(20px + env(safe-area-inset-top)) 16px calc(150px + env(safe
 /* Controles */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; padding: 0 18px; border-radius: 99px; background: var(--fill); font-weight: 600; font-size: 15px; white-space: nowrap; transition: filter .15s, transform .1s; }
 .btn:active { transform: scale(.98); } .btn.primary { background: var(--accent); color: var(--accent-ink); }
-.btn.small { min-height: 34px; padding: 0 14px; font-size: 13px; } .btn.text { background: none; color: var(--accent); padding: 0 8px; } .btn.text.danger { color: var(--bad); }
+.btn.small { min-height: 34px; padding: 0 14px; font-size: 13px; } .btn.text { background: none; color: var(--accent); padding: 0 8px; } .btn.text.danger { color: var(--bad); } .btn.danger:not(.text) { background: var(--bad); color: var(--surface); }
 .btn.grow { flex: 1; } .btn.block { width: 100%; background: var(--surface); box-shadow: var(--shadow); }
 .link { color: var(--accent); font-weight: 500; } .small { font-size: 13px; }
 .segmented { display: inline-flex; background: var(--fill); border-radius: 11px; padding: 2px; max-width: 100%; }
@@ -208,7 +210,8 @@ details.form-section { display: block; } details.form-section .form-grid { paddi
 .sheet h2 { font-size: 19px; }
 .sheet-body { padding: 6px 20px 22px; overflow-y: auto; display: grid; gap: 18px; overscroll-behavior: contain; }
 .sheet .note { margin: 0; }
-.sheet footer { display: flex; gap: 10px; padding: 12px 20px calc(14px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+.sheet footer { display: flex; gap: 10px; padding: 12px 20px calc(14px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); } .sheet footer .btn { padding-inline: 14px; }
+@media (max-width: 420px) { .sheet footer { flex-wrap: wrap; } .sheet footer .btn { flex: 1 1 auto; } }
 body:has(dialog[open]) { overflow: hidden; }
 .choices { display: grid; gap: 10px; }
 .choices button { display: grid; gap: 2px; padding: 14px 16px; border-radius: 14px; background: var(--fill); }

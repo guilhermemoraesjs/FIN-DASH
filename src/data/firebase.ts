@@ -1,14 +1,16 @@
 import { initializeApp } from 'firebase/app';
 import {
-  browserLocalPersistence, browserPopupRedirectResolver, connectAuthEmulator, GoogleAuthProvider, initializeAuth,
-  onAuthStateChanged, signInWithCredential, signInWithPopup, signOut, type User,
+  browserLocalPersistence, browserPopupRedirectResolver, browserSessionPersistence, connectAuthEmulator,
+  GoogleAuthProvider, initializeAuth, onAuthStateChanged, setPersistence, signInWithCredential, signInWithPopup,
+  signOut, type User,
 } from 'firebase/auth';
 import {
-  collection, connectFirestoreEmulator, doc, getDoc, initializeFirestore, onSnapshot, persistentLocalCache,
-  persistentMultipleTabManager, writeBatch,
+  collection, connectFirestoreEmulator, doc, getDocFromServer, getDocsFromServer, getFirestore, limit, onSnapshot,
+  query, runTransaction,
 } from 'firebase/firestore';
-import { COLLECTIONS, emptyDatabase, type Database, type Op, type PersonId } from '../domain/types';
-import type { Store } from './store';
+import type { Database, Doc, PersonId } from '../domain/types';
+import { fromRaw, joinSeries, RAW_COLLECTIONS, revisionId, toRaw, type RawCollection, type RawDoc } from './docs';
+import type { Remote, RemoteEvents, RestoreMarker } from './remote';
 
 /** Emuladores locais; a condição some do código publicado. */
 const EMULATED = import.meta.env.DEV && import.meta.env.VITE_EMULATOR === '1';
@@ -24,13 +26,13 @@ const app = initializeApp({
 });
 
 const auth = initializeAuth(app, {
-  persistence: browserLocalPersistence,
+  persistence: [browserLocalPersistence, browserSessionPersistence],
   popupRedirectResolver: browserPopupRedirectResolver,
 });
 
-const firestore = initializeFirestore(app, {
-  localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
-});
+// Sem o cache do próprio Firestore: ele sobrevive ao "Sair" e reenvia gravações às cegas.
+// O que fica no aparelho está em `vault.ts`, e o envio, em `sync.ts`.
+const firestore = getFirestore(app);
 
 if (EMULATED) {
   connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
@@ -38,12 +40,13 @@ if (EMULATED) {
 }
 
 const HOUSEHOLD = ['households', 'gui-tati'] as const;
-/** Limite do Firestore por lote. */
-const BATCH_SIZE = 500;
-
 export type { User };
 export const watchUser = (callback: (user: User | null) => void) => onAuthStateChanged(auth, callback);
 export const logout = () => signOut(auth);
+
+/** Em aparelho compartilhado, o login vale só para esta aba. Precisa vir antes do clique em entrar. */
+export const rememberLogin = (remember: boolean) =>
+  setPersistence(auth, remember ? browserLocalPersistence : browserSessionPersistence);
 
 export async function login(): Promise<void> {
   if (EMULATED) {
@@ -70,82 +73,115 @@ export async function login(): Promise<void> {
   }
 }
 
-/** Quem é esta pessoa na família; null se o e-mail não foi liberado. */
+const personOf = (data: Record<string, unknown> | undefined): PersonId | null =>
+  data?.person === 'gui' || data?.person === 'tati' ? data.person : null;
+const codeOf = (error: unknown) => (error as { code?: string } | null)?.code ?? '';
+
+/** Quem é esta pessoa na família, segundo o servidor; null se o e-mail não foi liberado. */
 export async function findMember(user: User): Promise<PersonId | null> {
   if (!user.email) return null;
   try {
-    const member = await getDoc(doc(firestore, 'members', user.email));
-    if (!member.exists()) return null;
-    return member.data().person === 'tati' ? 'tati' : 'gui';
+    return personOf((await getDocFromServer(doc(firestore, 'members', user.email))).data());
   } catch (error) {
-    if ((error as { code?: string }).code === 'permission-denied') return null;
+    if (codeOf(error) === 'permission-denied') return null;
     throw error;
   }
 }
 
-export function createFirestoreStore(): Store {
-  let reportError: (error: Error) => void = () => {};
+const col = (name: string) => collection(firestore, ...HOUSEHOLD, name);
+const at = (name: string, id: string) => doc(firestore, ...HOUSEHOLD, name, id);
+const REFUSED = ['permission-denied', 'invalid-argument', 'out-of-range', 'not-found'];
+
+export function createFirestoreRemote(email: string): Remote {
   return {
-    subscribe(onData, onSync, onError) {
-      reportError = onError;
-      const db: Database = emptyDatabase();
-      const state = new Map<string, { pending: boolean; cached: boolean }>();
+    listen(events: RemoteEvents) {
+      const raw = {} as Record<RawCollection, RawDoc[]>;
+      const fresh = new Map<string, boolean>();
+      const expected = RAW_COLLECTIONS.length + 1;
+      let marker: RestoreMarker | null = null;
+      let last: Database | undefined;
       let scheduled: ReturnType<typeof setTimeout> | undefined;
+      let over = false;
 
-      const sync = () => {
-        const all = [...state.values()];
-        if (!navigator.onLine) onSync('offline');
-        else if (all.some((s) => s.pending)) onSync('saving');
-        else onSync(all.some((s) => s.cached) ? 'offline' : 'synced');
+      const revoked = () => {
+        if (over) return;
+        over = true;
+        stop();
+        events.onRevoked();
       };
-      // Um lote mexe em várias coleções; espera todas para nunca mostrar um estado pela metade.
-      const publish = () => {
-        if (state.size < COLLECTIONS.length) return;
+      const received = (name: string, fromCache: boolean) => {
+        fresh.set(name, !fromCache);
+        const live = fresh.size === expected && [...fresh.values()].every(Boolean);
+        // Uma gravação mexe em várias coleções; junta tudo para não mostrar um estado pela metade.
+        if (!fromCache && RAW_COLLECTIONS.every((n) => raw[n])) {
+          clearTimeout(scheduled);
+          scheduled = setTimeout(() => {
+            last = fromRaw(raw, last);
+            events.onData(last, marker);
+            events.onLive(live);
+          }, 0);
+        } else if (!live) events.onLive(false);
+      };
+      const failed = (error: unknown) => {
+        if (codeOf(error) === 'permission-denied') revoked();
+        else events.onLive(false);
+      };
+      const stops = [
+        ...RAW_COLLECTIONS.map((name) => onSnapshot(col(name), { includeMetadataChanges: true }, (snapshot) => {
+          // Sem conexão, o Firestore entrega um retrato vazio ou velho; só vale o que veio do servidor.
+          if (!snapshot.metadata.fromCache) raw[name] = snapshot.docs.map((d) => d.data() as RawDoc);
+          received(name, snapshot.metadata.fromCache);
+        }, failed)),
+        onSnapshot(at('control', 'restore'), { includeMetadataChanges: true }, (snapshot) => {
+          if (!snapshot.metadata.fromCache) marker = (snapshot.data() as RestoreMarker | undefined) ?? null;
+          received('control', snapshot.metadata.fromCache);
+        }, failed),
+        // Tirar alguém de `members` fecha o app dela na hora, sem esperar recarregar.
+        onSnapshot(doc(firestore, 'members', email), { includeMetadataChanges: true }, (snapshot) => {
+          if (!snapshot.metadata.fromCache && !personOf(snapshot.data())) revoked();
+        }, failed),
+      ];
+      function stop() {
+        over = true;
         clearTimeout(scheduled);
-        scheduled = setTimeout(() => onData({ ...db }), 0);
-      };
-
-      const stops = COLLECTIONS.map((name) =>
-        onSnapshot(
-          collection(firestore, ...HOUSEHOLD, name),
-          { includeMetadataChanges: true },
-          (snapshot) => {
-            const firstTime = !state.has(name);
-            state.set(name, {
-              pending: snapshot.metadata.hasPendingWrites,
-              cached: snapshot.metadata.fromCache,
-            });
-            if (firstTime || snapshot.docChanges().length > 0) {
-              (db[name] as unknown[]) = snapshot.docs.map((d) => d.data());
-              publish();
-            }
-            sync();
-          },
-          () => onError(new Error('Não foi possível ler os dados. Entre novamente.')),
-        ));
-      window.addEventListener('online', sync);
-      window.addEventListener('offline', sync);
-      return () => {
-        clearTimeout(scheduled);
-        stops.forEach((stop) => stop());
-        window.removeEventListener('online', sync);
-        window.removeEventListener('offline', sync);
-      };
-    },
-
-    async commit(ops: Op[]) {
-      for (let start = 0; start < ops.length; start += BATCH_SIZE) {
-        const batch = writeBatch(firestore);
-        for (const op of ops.slice(start, start + BATCH_SIZE)) {
-          const id = op.type === 'set' ? op.doc.id : op.id;
-          const ref = doc(firestore, ...HOUSEHOLD, op.collection, id);
-          if (op.type === 'set') batch.set(ref, { ...op.doc });
-          else batch.delete(ref);
-        }
-        // Sem internet a promessa só resolve ao reconectar; a tela já reflete a cópia local.
-        batch.commit().catch(() =>
-          reportError(new Error('O servidor recusou a alteração e ela foi desfeita.')));
+        stops.forEach((s) => s());
       }
+      return stop;
     },
+
+    transact: (run) => runTransaction(firestore, (tx) => {
+      const read = async (name: RawCollection, id: string) => (await tx.get(at(name, id))).data() as RawDoc | undefined;
+      return run({
+        async get(name, id) {
+          const found = await read(name, id);
+          if (!found || name !== 'series') return (found as unknown as Doc | undefined) ?? null;
+          const revisions = new Map(await Promise.all((found.froms as number[])
+            .map(async (from) => [revisionId(id, from), await read('revisions', revisionId(id, from))] as const)));
+          const series = joinSeries(found, (r) => revisions.get(r));
+          if (!series) throw new Error('Repetição incompleta no servidor.');
+          return series;
+        },
+        write(name, id, next, previous) {
+          for (const w of toRaw(name, id, next, previous)) {
+            if (w.doc) tx.set(at(w.collection, w.id), w.doc);
+            else tx.delete(at(w.collection, w.id));
+          }
+        },
+        getMarker: async () => ((await tx.get(at('control', 'restore'))).data() as RestoreMarker | undefined) ?? null,
+        setMarker(marker) {
+          if (marker) tx.set(at('control', 'restore'), { ...marker });
+          else tx.delete(at('control', 'restore'));
+        },
+      });
+    }),
+
+    async readAll() {
+      // Com `limit`, a consulta é diferente da que está aberta e não reaproveita o resultado dela.
+      const docs = await Promise.all(RAW_COLLECTIONS.map(async (name) =>
+        [name, (await getDocsFromServer(query(col(name), limit(10000)))).docs.map((d) => d.data() as RawDoc)] as const));
+      return fromRaw(Object.fromEntries(docs) as Record<RawCollection, RawDoc[]>);
+    },
+
+    isRefusal: (error) => REFUSED.includes(codeOf(error)),
   };
 }

@@ -1,7 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { Store, SyncState } from '../data/store';
+import type { Snapshot, Store } from '../data/store';
 import { monthOf, today as currentDay, type Month } from '../domain/dates';
 import { Ledger } from '../domain/ledger';
+import { invert, toChange, type Change } from '../domain/merge';
+import { invalidField } from '../domain/schema';
 import { COLLECTIONS, type Database, type EntryKind, type Occurrence, type Op, type PersonId } from '../domain/types';
 
 export type EditorRequest =
@@ -12,7 +14,7 @@ interface Toast {
   id: number;
   text: string;
   tone: 'ok' | 'error';
-  undo?: Op[];
+  undo?: Change;
 }
 
 interface AppState {
@@ -21,12 +23,16 @@ interface AppState {
   month: Month;
   setMonth(month: Month): void;
   me: PersonId;
-  sync: SyncState;
+  store: Store;
+  /** Envio, conflitos e restauração. */
+  status: Omit<Snapshot, 'db'>;
   /**
    * Executa um comando do domínio. Erros de validação viram aviso na tela.
+   * `seen` é o que a pessoa via ao decidir. Formulários passam o retrato de quando abriram:
+   * sem isso, salvar apagaria em silêncio o que o outro mudou enquanto o painel estava aberto.
    * Retorna false quando nada foi gravado.
    */
-  run(action: () => Op[], message?: string): boolean;
+  run(action: () => Op[], message?: string, seen?: Ledger): boolean;
   notify(text: string, tone?: Toast['tone']): void;
   toast: Toast | null;
   undo(): void;
@@ -43,20 +49,6 @@ export function useApp(): AppState {
   const value = useContext(Context);
   if (!value) throw new Error('useApp fora do AppProvider');
   return value;
-}
-
-/** Operações que devolvem o banco ao que era antes. */
-function inverse(db: Database, ops: Op[]): Op[] {
-  const seen = new Set<string>();
-  return ops.flatMap((op): Op[] => {
-    const id = op.type === 'set' ? op.doc.id : op.id;
-    const key = `${op.collection}/${id}`;
-    if (seen.has(key)) return [];
-    seen.add(key);
-    const before = db[op.collection].find((d) => d.id === id);
-    if (before) return [{ type: 'set', collection: op.collection, doc: before } as Op];
-    return op.type === 'set' ? [{ type: 'delete', collection: op.collection, id }] : [];
-  });
 }
 
 /** A data vira sozinha se o app ficar aberto de um dia para o outro. */
@@ -83,20 +75,20 @@ export function AppProvider(props: {
 }) {
   const { store, me, logout } = props;
   const today = useToday();
-  const [db, setDb] = useState<Database | null>(null);
-  const [sync, setSync] = useState<SyncState>('synced');
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const db = snapshot?.db;
   const [month, setMonth] = useState<Month>(() => monthOf(currentDay()));
   const [toast, setToast] = useState<Toast | null>(null);
   const [editor, setEditor] = useState<EditorRequest | null>(null);
   const toastId = useRef(0);
 
-  const notify = useCallback((text: string, tone: Toast['tone'] = 'ok', undo?: Op[]) => {
+  const notify = useCallback((text: string, tone: Toast['tone'] = 'ok', undo?: Change) => {
     toastId.current += 1;
     setToast({ id: toastId.current, text, tone, undo });
   }, []);
 
   useEffect(
-    () => store.subscribe(setDb, setSync, (error) => notify(error.message, 'error')),
+    () => store.subscribe(setSnapshot, (error) => notify(error.message, 'error')),
     [store, notify],
   );
   useEffect(() => {
@@ -105,18 +97,29 @@ export function AppProvider(props: {
     return () => clearTimeout(timer);
   }, [toast]);
 
+  // Só na memória: fechar a aba perderia o que ainda não foi enviado.
+  const atRisk = !store.durable && Boolean(snapshot?.pending);
+  useEffect(() => {
+    if (!atRisk) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [atRisk]);
+
   const ledger = useMemo(() => (db ? new Ledger(db, today) : null), [db, today]);
 
   const value = useMemo<AppState | null>(() => {
-    if (!db || !ledger) return null;
+    if (!snapshot || !ledger) return null;
+    const { db: _db, ...status } = snapshot;
     return {
-      ledger, today, month, setMonth, me, sync, toast, editor, logout,
-      run(action, message) {
+      ledger, today, month, setMonth, me, store, status, toast, editor, logout,
+      run(action, message, seen = ledger) {
         try {
-          const ops = action();
-          const undo = inverse(db, ops);
-          void store.commit(ops).catch((e: Error) => notify(e.message, 'error'));
-          if (message) notify(message, 'ok', undo);
+          const change = toChange(seen.db, action(), message ?? 'Alteração');
+          const bad = change.parts.find((p) => p.after && invalidField(p.collection, p.after));
+          if (bad) throw new Error('Há um valor inválido ou alto demais. Confira os campos.');
+          store.commit(change);
+          if (message) notify(message, 'ok', invert(change));
           return true;
         } catch (error) {
           notify((error as Error).message, 'error');
@@ -125,14 +128,14 @@ export function AppProvider(props: {
       },
       notify: (text, tone) => notify(text, tone),
       undo() {
-        if (toast?.undo) void store.commit(toast.undo);
+        if (toast?.undo) store.commit(toast.undo);
         setToast(null);
       },
       dismissToast: () => setToast(null),
       openEditor: setEditor,
       closeEditor: () => setEditor(null),
     };
-  }, [db, ledger, today, month, me, sync, toast, editor, logout, store, notify]);
+  }, [snapshot, ledger, today, month, me, toast, editor, logout, store, notify]);
 
   if (!value) return <>{props.loading}</>;
   return <Context.Provider value={value}>{props.children}</Context.Provider>;

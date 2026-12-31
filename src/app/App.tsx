@@ -1,5 +1,5 @@
 import {
-  ArrowDownLeft, ArrowUpRight, CalendarRange, ChartNoAxesColumn, CloudOff, CreditCard, Ellipsis, House, Plus,
+  ArrowDownLeft, ArrowUpRight, CalendarRange, ChartNoAxesColumn, CreditCard, Ellipsis, House, Plus,
   Settings as SettingsIcon, Target, type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -13,6 +13,7 @@ import { Reports } from '../pages/Reports';
 import { Settings } from '../pages/Settings';
 import { EntryEditor } from '../ui/EntryEditor';
 import { cx, Sheet } from '../ui/kit';
+import { Notices } from '../ui/Notices';
 import { useApp } from './state';
 
 const MODULES: { id: string; label: string; short?: string; icon: LucideIcon; primary?: boolean }[] = [
@@ -40,7 +41,7 @@ function useRoute() {
 
 export function App() {
   const { page, view, param } = useRoute();
-  const { editor, openEditor, sync } = useApp();
+  const { editor, openEditor } = useApp();
   const [menu, setMenu] = useState<'add' | 'more' | null>(null);
   const main = useRef<HTMLElement>(null);
   const module = MODULES.find((m) => m.id === page)!;
@@ -72,7 +73,7 @@ export function App() {
       </nav>
 
       <main id="conteudo" ref={main} tabIndex={-1}>
-        {sync === 'offline' && <p className="offline" role="status"><CloudOff size={14} aria-hidden /> Sem conexão. O que você registrar será enviado depois.</p>}
+        <Notices />
         <div key={page} className="page">
           {page === 'inicio' && <Overview />}
           {page === 'entradas' && <Incomes />}

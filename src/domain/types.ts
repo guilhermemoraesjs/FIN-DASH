@@ -74,6 +74,13 @@ export interface Series {
   createdAt: string;
 }
 
+/** Faturas até `until` (inclusive) seguem estes dias. */
+export interface PastCycle {
+  until: Month;
+  closingDay: number;
+  dueDay: number;
+}
+
 export interface Card {
   id: string;
   name: string;
@@ -81,6 +88,8 @@ export interface Card {
   limit: Cents;
   closingDay: number;
   dueDay: number;
+  /** Dias que valiam antes de uma mudança, do mais antigo ao mais novo. */
+  past?: PastCycle[];
   person: PersonId;
   active: boolean;
   color: string;
@@ -159,6 +168,7 @@ export const COLLECTIONS: readonly CollectionName[] = [
 ];
 
 export type DocOf<C extends CollectionName> = Database[C][number];
+export type Doc = DocOf<CollectionName>;
 
 /** Gravações sempre viajam em lote atômico. */
 export type Op =

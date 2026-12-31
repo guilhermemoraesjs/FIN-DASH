@@ -2,19 +2,15 @@ import { Download, Upload } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { useApp } from '../app/state';
 import { applyTheme, readTheme, type Theme } from '../app/theme';
-import { exportBackup, exportCsv, parseBackup, restoreOps } from '../domain/backup';
+import { exportBackup, exportCsv, parseBackup } from '../domain/backup';
 import { addMonths, monthRange, monthsBetween, today as currentDay } from '../domain/dates';
-import { personName, type Category, type Database, type EntryKind } from '../domain/types';
+import { personName, type Category, type EntryKind } from '../domain/types';
 import { CATEGORY_ICONS, CategoryIcon } from '../ui/icons';
+import { download } from '../ui/download';
+import { Leave } from '../ui/Leave';
+import { Restore } from '../ui/Restore';
+import type { RestorePlan } from '../data/restore';
 import { cx, Field, PageHeader, Segmented, Sheet, Switch } from '../ui/kit';
-
-function download(name: string, content: string, type: string) {
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([content], { type }));
-  link.download = name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-}
 
 const SYNC_TEXT = {
   synced: 'Tudo salvo na nuvem',
@@ -23,14 +19,25 @@ const SYNC_TEXT = {
 };
 
 export function Settings() {
-  const { ledger, me, sync, today, run, notify, logout } = useApp();
+  const { ledger, me, store, status, today, notify, dismissToast, logout } = useApp();
   const [theme, setTheme] = useState<Theme>(readTheme);
   const [kind, setKind] = useState<EntryKind>('expense');
   const [editing, setEditing] = useState<Category | 'new' | null>(null);
-  const [restoring, setRestoring] = useState<Database | null>(null);
+  const [plan, setPlan] = useState<RestorePlan | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   const categories = ledger.categories.filter((c) => c.kind === kind);
-  const count = restoring ? Object.values(restoring).reduce((t, list) => t + list.length, 0) : 0;
+
+  const backup = () => {
+    const content = exportBackup(ledger.db);
+    download(`fin-dash-backup-${currentDay()}.json`, content, 'application/json');
+    try {
+      parseBackup(content);
+    } catch (error) {
+      notify(`O backup foi salvo, mas não poderá ser restaurado assim. ${(error as Error).message}`, 'error');
+    }
+  };
 
   const csv = () => {
     const first = ledger.firstMonth();
@@ -67,44 +74,44 @@ export function Settings() {
           </section>
           <section className="panel">
             <div className="panel-head"><h2>Dados</h2></div>
-            <p className="caption">{SYNC_TEXT[sync]}</p>
+            <p className="caption">{SYNC_TEXT[status.sync]}</p>
             <div className="button-list">
-              <button className="btn" onClick={() => download(`fin-dash-backup-${currentDay()}.json`, exportBackup(ledger.db), 'application/json')}><Download size={16} />Baixar backup</button>
-              <button className="btn" onClick={() => file.current!.click()}><Upload size={16} />Restaurar backup</button>
+              <button className="btn" onClick={backup}><Download size={16} />Baixar backup</button>
+              <button className="btn" disabled={checking} onClick={() => file.current!.click()}><Upload size={16} />{checking ? 'Conferindo o arquivo' : 'Restaurar backup'}</button>
               <button className="btn" onClick={csv}><Download size={16} />Exportar lançamentos (CSV)</button>
             </div>
             <input ref={file} type="file" accept="application/json,.json" hidden aria-label="Arquivo de backup" onChange={async (e) => {
               const chosen = e.target.files?.[0];
               e.target.value = '';
               if (!chosen) return;
+              dismissToast();
+              setChecking(true);
               try {
-                setRestoring(parseBackup(await chosen.text()));
+                setPlan(await store.planRestore(parseBackup(await chosen.text())));
               } catch (error) {
                 notify((error as Error).message, 'error');
               }
+              setChecking(false);
             }} />
           </section>
           <section className="panel">
             <div className="panel-head"><h2>Acesso</h2></div>
             <p>Você está usando como <strong>{personName(me)}</strong>.</p>
             <p className="caption">Novos lançamentos já vêm com você como responsável.</p>
-            {logout && <button className="btn" onClick={logout}>Sair</button>}
+            {logout && <button className="btn" onClick={() => setLeaving(true)}>Sair</button>}
           </section>
         </div>
       </div>
       {editing && <CategoryForm category={editing === 'new' ? null : editing} kind={kind} onClose={() => setEditing(null)} />}
-      {restoring && (
-        <Sheet title="Restaurar backup?" onClose={() => setRestoring(null)}
-          footer={<button className="btn primary grow" onClick={() => { if (run(() => restoreOps(restoring), 'Backup restaurado')) setRestoring(null); }}>Restaurar {count} registros</button>}>
-          <p>Os registros do arquivo substituem os iguais que estão no app. O que só existe no app continua onde está.</p>
-        </Sheet>
-      )}
+      {plan && <Restore plan={plan} onBackup={backup} onClose={() => setPlan(null)} />}
+      {leaving && logout && <Leave onLeave={logout} onClose={() => setLeaving(false)} />}
     </>
   );
 }
 
 function CategoryForm({ category, kind, onClose }: { category: Category | null; kind: EntryKind; onClose(): void }) {
-  const { ledger, run } = useApp();
+  const { ledger: live, run } = useApp();
+  const [ledger] = useState(live);
   const [form, setForm] = useState<Category>(category ?? { id: crypto.randomUUID(), kind, name: '', icon: 'dots', adjustable: false, active: true });
   const [tried, setTried] = useState(false);
   const set = (patch: Partial<Category>) => setForm({ ...form, ...patch });
@@ -116,11 +123,11 @@ function CategoryForm({ category, kind, onClose }: { category: Category | null; 
     <Sheet title={category ? 'Editar' : form.kind === 'expense' ? 'Nova categoria' : 'Nova fonte'} onClose={onClose}
       onSubmit={() => {
         setTried(true);
-        if (!error && run(() => [{ type: 'set', collection: 'categories', doc: { ...form, name } }], 'Categoria salva')) onClose();
+        if (!error && run(() => [{ type: 'set', collection: 'categories', doc: { ...form, name } }], 'Categoria salva', ledger)) onClose();
       }}
       footer={<>
         {custom && ledger.references('categoryId', category.id) === 0 && <button type="button" className="btn text danger" onClick={() => {
-          if (run(() => [{ type: 'delete', collection: 'categories', id: category.id }], 'Categoria apagada')) onClose();
+          if (run(() => [{ type: 'delete', collection: 'categories', id: category.id }], 'Categoria apagada', ledger)) onClose();
         }}>Apagar</button>}
         <button className="btn primary grow">Salvar</button>
       </>}>

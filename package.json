@@ -12,7 +12,8 @@
     "test": "vitest run --exclude 'tests/rules/**' --exclude 'tests/e2e/**'",
     "test:rules": "firebase emulators:exec --only firestore --project demo-fin-dash \"vitest run tests/rules\"",
     "test:e2e": "node tests/e2e/fluxos.mjs",
-    "test:sync": "firebase emulators:exec --only firestore,auth --project demo-fin-dash \"node tests/e2e/sincronizacao.mjs\""
+    "test:sync": "firebase emulators:exec --only firestore,auth --project demo-fin-dash \"node tests/e2e/sincronizacao.mjs\"",
+    "test:restore": "firebase emulators:exec --only firestore,auth --project demo-fin-dash \"node tests/e2e/restauracao.mjs\""
   },
   "dependencies": {
     "@fontsource-variable/inter": "^6.0.2",

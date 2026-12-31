@@ -1,83 +1,217 @@
 import { readFileSync } from 'node:fs';
+import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
 import {
-  assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment,
-} from '@firebase/rules-unit-testing';
-import { collection, deleteDoc, doc, getDoc, getDocs, setDoc, type Firestore } from 'firebase/firestore';
-import { afterAll, beforeAll, expect, it } from 'vitest';
-import { contribute, createEntry, payInvoice, setSettled } from '../../src/domain/commands';
-import type { Goal, Op } from '../../src/domain/types';
-import { card, expense, income, Sim } from '../helpers';
+  collection, collectionGroup, deleteDoc, doc, getDoc, getDocs, setDoc, updateDoc, writeBatch, type Firestore,
+} from 'firebase/firestore';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { RAW_COLLECTIONS, toRaw, type RawDoc, type RawWrite } from '../../src/data/docs';
+import { packLots, planRestore } from '../../src/data/restore';
+import { createEntry, deleteEntry, draftFrom, setSettled, updateEntry } from '../../src/domain/commands';
+import { emptyDatabase } from '../../src/domain/types';
+import { expense, fullDatabase, income, Sim } from '../helpers';
 
 let env: RulesTestEnvironment;
-const as = (email: string, verified = true) =>
-  env.authenticatedContext(email, { email, email_verified: verified }).firestore() as unknown as Firestore;
-const path = (name: string, id: string) => `households/gui-tati/${name}/${id}`;
+const HOUSE = 'households/gui-tati';
+const cast = (context: { firestore(): unknown }) => context.firestore() as Firestore;
+const as = (email: string, token: Record<string, unknown> = { email, email_verified: true }) => cast(env.authenticatedContext(email, token as never));
+const gui = () => as('gui@example.com');
+
+/** Todos os documentos que o app grava, como ele grava. */
+const parts = planRestore(emptyDatabase(), fullDatabase()).parts;
+const raw: RawWrite[] = parts.flatMap((p) => toRaw(p.collection, p.id, p.after, null));
+const sample = (name: string, match: (d: RawDoc) => boolean = () => true) => raw.find((w) => w.collection === name && match(w.doc!))!.doc!;
 
 beforeAll(async () => {
   env = await initializeTestEnvironment({
-    projectId: 'demo-fin-dash',
-    firestore: { rules: readFileSync('firestore.rules', 'utf8') },
+    projectId: 'demo-regras', firestore: { rules: readFileSync('firestore.rules', 'utf8') },
   });
   await env.withSecurityRulesDisabled(async (context) => {
-    await setDoc(doc(context.firestore() as unknown as Firestore, 'members/gui@example.com'), { person: 'gui' });
-    await setDoc(doc(context.firestore() as unknown as Firestore, 'findash/dados_compartilhados'), { cards: [] });
+    const db = cast(context);
+    await setDoc(doc(db, 'members/gui@example.com'), { person: 'gui' });
+    await setDoc(doc(db, 'members/tati@example.com'), { person: 'tati' });
+    await setDoc(doc(db, 'members/visita@example.com'), { person: 'outro' });
+    await setDoc(doc(db, 'findash/dados_compartilhados'), { cards: [] });
+    await setDoc(doc(db, `${HOUSE}/control/restore`), { id: 'restore', by: 'gui', startedAt: 'x' });
+    for (const w of raw) await setDoc(doc(db, `${HOUSE}/${w.collection}/${w.id}`), w.doc!);
   });
 });
 afterAll(() => env.cleanup());
 
-it('estranhos, e-mails não verificados e visitantes não leem nem gravam', async () => {
-  const guest = env.unauthenticatedContext().firestore() as unknown as Firestore;
-  for (const db of [guest, as('outro@example.com'), as('gui@example.com', false)]) {
-    await assertFails(getDocs(collection(db, 'households/gui-tati/entries')));
-    await assertFails(setDoc(doc(db, path('accounts', 'a')), { id: 'a' }));
-    await assertFails(getDoc(doc(db, 'findash/dados_compartilhados')));
-  }
-});
-
-it('ninguém se inclui na lista de membros', async () => {
-  await assertFails(setDoc(doc(as('outro@example.com'), 'members/outro@example.com'), { person: 'gui' }));
-  await assertFails(getDocs(collection(as('gui@example.com'), 'members')));
-  await assertSucceeds(getDoc(doc(as('gui@example.com'), 'members/gui@example.com')));
-});
-
-it('aceita tudo que o app grava', async () => {
-  const db = as('gui@example.com');
-  const goal: Goal = {
-    id: 'g', name: 'Reserva', type: 'reserve', target: 100, initial: 0, deadline: null, archived: false, createdAt: '',
+describe('quem não é membro', () => {
+  const people: Record<string, () => Firestore> = {
+    'sem login': () => cast(env.unauthenticatedContext()),
+    'conta fora da lista': () => as('outro@example.com'),
+    'e-mail da Tati sem verificação': () => as('tati@example.com', { email: 'tati@example.com', email_verified: false }),
+    'token sem informação de verificação': () => as('tati@example.com', { email: 'tati@example.com' }),
+    'token sem e-mail': () => as('x', { email_verified: true }),
+    'e-mail parecido': () => as('gui+1@example.com'),
+    'na lista, mas com pessoa inválida': () => as('visita@example.com'),
   };
-  const written: Op[] = [
-    { type: 'set', collection: 'cards', doc: card }, { type: 'set', collection: 'goals', doc: goal },
-  ];
-  const sim = new Sim('2026-07-10', { goals: [goal] });
-  const run = (action: (l: Sim['ledger']) => Op[]) => sim.run((l) => {
-    const ops = action(l);
-    written.push(...ops);
-    return ops;
+  it.each(Object.entries(people))('%s: não lê, cria, altera nem apaga nada', async (_name, open) => {
+    const db = open();
+    const targets = [...RAW_COLLECTIONS.map((c) => [`${HOUSE}/${c}`, sample(c).id]), [`${HOUSE}/control`, 'restore'], ['findash', 'dados_compartilhados']];
+    await Promise.all(targets.flatMap(([path, id]) => {
+      const name = path.split('/').at(-1)!;
+      const body = name === 'findash' ? { a: 1 } : name === 'control' ? { id, by: 'gui', startedAt: 'x' } : sample(name);
+      return [
+        assertFails(getDoc(doc(db, path, id))), assertFails(getDocs(collection(db, path))),
+        assertFails(setDoc(doc(db, path, 'novo'), { ...body, id: 'novo' })), assertFails(setDoc(doc(db, path, id), body)),
+        assertFails(updateDoc(doc(db, path, id), { name: 'x' })), assertFails(deleteDoc(doc(db, path, id))),
+      ];
+    }));
+    await assertFails(getDocs(collectionGroup(db, 'entries')));
+    await assertFails(getDocs(collection(db, 'members')));
+    await assertFails(setDoc(doc(db, 'members/outro@example.com'), { person: 'gui' }));
   });
-  run((l) => createEntry(income({ settled: true, settledOn: '2026-07-10' }), l));
-  run((l) => createEntry(expense({ repeat: 'recurring' }), l));
-  run((l) => createEntry(expense({ method: 'credit', cardId: 'nu', repeat: 'installments' }), l));
-  run((l) => createEntry(expense({ method: 'credit', cardId: 'nu' }), l));
-  run((l) => setSettled(l.expenses('2026-08').find((o) => !o.cardId)!, true, '2026-07-10'));
-  run((l) => payInvoice(l.invoice('nu', '2026-07')!, 100, '2026-07-10', null, l.today));
-  run((l) => contribute(goal, { amount: 100, date: '2026-07-10', month: '2026-07', person: 'gui' }, l));
-  for (const op of written) {
-    if (op.type === 'set') await assertSucceeds(setDoc(doc(db, path(op.collection, op.doc.id)), { ...op.doc }));
-  }
-  expect((await getDocs(collection(db, 'households/gui-tati/entries'))).size).toBe(3);
-  await assertSucceeds(deleteDoc(doc(db, path('cards', 'nu'))));
 });
 
-it('recusa dados corrompidos', async () => {
-  const db = as('gui@example.com');
-  const [op] = createEntry(expense(), new Sim().ledger);
-  if (op.type !== 'set' || op.collection !== 'entries') throw new Error();
-  const save = (over: object) => setDoc(doc(db, path('entries', op.doc.id)), { ...op.doc, ...over });
-  await assertSucceeds(save({}));
-  await assertFails(save({ amount: 10.5 }));
-  await assertFails(save({ amount: -100 }));
-  await assertFails(save({ date: '10/07/2026' }));
-  await assertFails(save({ id: 'outro' }));
-  await assertFails(save({ cardId: 'nu', invoiceMonth: '2026-07', settled: true, settledOn: '2026-07-10' }));
-  await assertFails(setDoc(doc(db, path('qualquer', 'x')), { id: 'x' }));
+it('membro não mexe na lista de acesso, no banco antigo nem fora da casa', async () => {
+  const db = gui();
+  await assertSucceeds(getDoc(doc(db, 'members/gui@example.com')));
+  await assertFails(getDoc(doc(db, 'members/tati@example.com')));
+  await assertFails(getDocs(collection(db, 'members')));
+  await assertFails(setDoc(doc(db, 'members/gui@example.com'), { person: 'tati' }));
+  await assertFails(deleteDoc(doc(db, 'members/tati@example.com')));
+  await assertFails(getDoc(doc(db, 'findash/dados_compartilhados')));
+  await assertFails(setDoc(doc(db, 'findash/dados_compartilhados'), {}));
+  for (const path of ['households/outra/accounts/x', `${HOUSE}/qualquer/x`, `${HOUSE}/accounts/x/sub/x`, `${HOUSE}/control/outro`]) {
+    await assertFails(setDoc(doc(db, path), { ...sample('accounts'), id: 'x' }));
+  }
+});
+
+it('perder o cadastro corta o acesso na hora', async () => {
+  const member = (data: object | null) => env.withSecurityRulesDisabled(async (c) => {
+    const ref = doc(cast(c), 'members/temp@example.com');
+    await (data ? setDoc(ref, data) : deleteDoc(ref));
+  });
+  await member({ person: 'tati' });
+  await assertSucceeds(getDocs(collection(as('temp@example.com'), `${HOUSE}/entries`)));
+  await member(null);
+  await assertFails(getDocs(collection(as('temp@example.com'), `${HOUSE}/entries`)));
+});
+
+it('aceita tudo que o app grava, nos lotes em que ele grava', async () => {
+  const extra = new Sim('2026-07-10', { accounts: fullDatabase().accounts });
+  const many = Array.from({ length: 900 }, () => createEntry(expense({ accountId: 'c' }), extra.ledger)[0]);
+  const all = fullDatabase();
+  many.forEach((op) => { if (op.type === 'set' && op.collection === 'entries') all.entries.push(op.doc); });
+  await env.withSecurityRulesDisabled(async (c) => {
+    for (const w of raw) await deleteDoc(doc(cast(c), `${HOUSE}/${w.collection}/${w.id}`));
+  });
+  const lots = packLots(planRestore(emptyDatabase(), all).parts);
+  expect(lots.length).toBeGreaterThan(2);
+  const db = as('tati@example.com');
+  for (const lot of lots) {
+    const batch = writeBatch(db);
+    for (const p of lot) for (const w of toRaw(p.collection, p.id, p.after, null)) batch.set(doc(db, `${HOUSE}/${w.collection}/${w.id}`), w.doc!);
+    await assertSucceeds(batch.commit());
+  }
+  expect((await getDocs(collection(db, `${HOUSE}/entries`))).size).toBe(all.entries.length);
+});
+
+it('nada do que o app consegue criar é recusado pelas regras', async () => {
+  let seed = 5;
+  const pick = <T,>(...options: T[]): T => { seed = (seed * 1103515245 + 12345) % 2147483648; return options[Math.floor(seed / 65536) % options.length]; };
+  const { cards, accounts, goals, categories } = fullDatabase();
+  const sim = new Sim('2026-07-10', { cards, accounts, goals, categories });
+  for (let i = 0; i < 160; i++) {
+    const month = pick('2026-06', '2026-07', '2026-08', '2026-12', '2027-02');
+    const found = [...sim.ledger.incomes(month), ...sim.ledger.expenses(month)];
+    const o = found.length ? pick(...found) : null;
+    const patch = pick<object>(
+      { method: 'credit', cardId: 'nu' }, { accountId: 'c' }, { method: 'pix', accountId: 'c' }, { amount: pick(1, 33333, 10_000_000_000) },
+      { date: pick('2026-07-31', '2028-02-29', '2026-12-31') }, { notes: 'linha 1\nlinha 2 😀' }, { person: 'tati', tag: 'Férias' },
+    );
+    try {
+      if (i % 4 === 0 || !o) {
+        const repeat = pick<object>({}, { repeat: 'recurring' }, { repeat: 'installments', installments: pick(2, 7, 48) }, { repeat: 'recurring', endMonth: '2027-01' });
+        sim.run((l) => createEntry(pick(expense, income)({ ...repeat, ...patch }), l));
+      } else if (i % 4 === 1) sim.run(() => setSettled(o, !o.settled, '2026-07-10'));
+      else if (i % 9 === 2) sim.run((l) => deleteEntry(o, pick('one', 'following', 'all'), l));
+      else sim.run((l) => updateEntry(o, { ...draftFrom(o), ...patch }, pick('one', 'following', 'all'), l));
+    } catch (error) {
+      if (error instanceof TypeError) throw error; // recusado pelo próprio app: nada a gravar
+    }
+  }
+  expect(Math.min(sim.db.entries.length, sim.db.series.length)).toBeGreaterThan(10);
+  const db = gui();
+  for (const p of planRestore({ ...emptyDatabase(), cards, accounts, goals, categories }, sim.db).parts) {
+    const batch = writeBatch(db);
+    for (const w of toRaw(p.collection, p.id, p.after, null)) batch.set(doc(db, `${HOUSE}/${w.collection}/${w.id}`), w.doc!);
+    await batch.commit().catch(() => { throw new Error(`recusado: ${JSON.stringify(p.after)}`); });
+  }
+});
+
+it('repetição com muitos reajustes continua válida', async () => {
+  const db = gui();
+  const s = { ...fullDatabase().series.find((x) => x.mode === 'recurring')!, id: 'longa' };
+  s.revisions = Array.from({ length: 60 }, (_, i) => ({ ...s.revisions[0], from: i }));
+  const batch = writeBatch(db);
+  for (const w of toRaw('series', 'longa', s, null)) batch.set(doc(db, `${HOUSE}/${w.collection}/${w.id}`), w.doc!);
+  await assertSucceeds(batch.commit());
+});
+
+describe('dados inválidos são recusados', () => {
+  const save = (name: string, body: RawDoc) => setDoc(doc(gui(), `${HOUSE}/${name}/${body.id}`), body);
+  const plain = () => sample('entries', (d) => d.seriesId === null);
+  const onCard = { kind: 'expense', nature: 'fixed', method: 'credit', cardId: 'nu', accountId: null, invoiceMonth: '2026-07', settled: false, settledOn: null };
+  const cases: [string, () => RawDoc, Record<string, object>][] = [
+    ['entries', plain, {
+      'valor quebrado': { amount: 10.5 }, 'valor negativo': { amount: -1 }, 'valor zero': { amount: 0 },
+      'valor alto demais': { amount: 10_000_000_001 }, 'valor em texto': { amount: '10' },
+      '31 de fevereiro': { date: '2026-02-31' }, '29/02 em ano comum': { date: '2026-02-29' }, '31 de abril': { date: '2026-04-31' },
+      'dia zero': { date: '2026-07-00' }, 'mês 13': { date: '2026-13-01' }, 'ano 2206': { date: '2206-07-10' }, 'data brasileira': { date: '10/07/2026' },
+      'recebido em data inexistente': { settledOn: '2026-06-31' }, 'recebido sem data': { settledOn: null },
+      'sem descrição': { description: '' }, 'descrição em branco': { description: '   ' }, 'descrição enorme': { description: 'x'.repeat(101) },
+      'pessoa estranha': { person: 'x' }, 'conta inexistente': { accountId: 'nada' }, 'conta com caminho': { accountId: 'a/b' },
+      'cartão inexistente': { ...onCard, cardId: 'nada' }, 'compra no cartão paga sozinha': { ...onCard, settled: true, settledOn: '2026-07-10' },
+      'cartão sem fatura': { ...onCard, invoiceMonth: null }, 'cartão sem ser crédito': { cardId: 'nu' },
+      'campo desconhecido': { extra: 1 }, 'apagado e recebido': { skipped: true }, 'mês de repetição com id trocado': { seriesId: 's', index: 1 },
+    }],
+    ['revisions', () => sample('revisions', (d) => d.cardId !== null), {
+      'valor negativo': { amount: -5 }, 'cartão inexistente': { cardId: 'nada' }, 'dia 32': { day: 32 }, 'sem fatura': { invoiceMonth: null },
+    }],
+    ['series', () => sample('series', (d) => d.mode === 'installments'), {
+      'intervalo quebrado': { intervalMonths: 0.5 }, 'uma parcela': { installments: 1 }, 'sem revisões': { froms: [] }, 'mês inválido': { startMonth: '2026-13' },
+    }],
+    ['cards', () => sample('cards'), {
+      'dia 99': { closingDay: 99 }, 'sem limite': { limit: 0 }, 'fechamento igual ao vencimento': { closingDay: 27 }, 'sem nome': { name: '' },
+      'histórico inválido': { past: [{ until: '2026-07', closingDay: 0, dueDay: 5 }] },
+    }],
+    ['accounts', () => sample('accounts'), { 'tipo estranho': { type: 'x' }, 'sem nome': { name: '' }, 'ativa em texto': { active: 'sim' } }],
+    ['categories', () => sample('categories'), { 'sem nome': { name: ' ' }, 'tipo estranho': { kind: 'x' } }],
+    ['payments', () => sample('payments'), {
+      'cartão inexistente': { cardId: 'nada' }, 'conta inexistente': { accountId: 'nada' }, 'data inexistente': { date: '2026-02-30' }, 'valor zero': { amount: 0 },
+    }],
+    ['goals', () => sample('goals'), { 'alvo zero': { target: 0 }, 'inicial negativo': { initial: -1 }, 'prazo inválido': { deadline: '2026-13' } }],
+    ['contributions', () => sample('contributions', (d) => (d.amount as number) > 0), {
+      'meta inexistente': { goalId: 'nada' }, 'valor zero': { amount: 0 }, 'retirada ligada a um mês': { amount: -5 }, 'data inexistente': { date: '2026-11-31' },
+    }],
+  ];
+  for (const [name, base, changes] of cases) {
+    it(name, async () => {
+      await assertSucceeds(save(name, base()));
+      for (const [label, over] of Object.entries(changes)) {
+        await assertFails(save(name, { ...base(), ...over })).catch(() => { throw new Error(`aceitou: ${label}`); });
+      }
+      const missing = Object.keys(base()).filter((k) => !['past', 'id'].includes(k));
+      for (const field of missing) {
+        const { [field]: _gone, ...rest } = base();
+        await assertFails(save(name, rest as RawDoc)).catch(() => { throw new Error(`aceitou sem ${field}`); });
+      }
+      await assertFails(setDoc(doc(gui(), `${HOUSE}/${name}/outro-id`), base()));
+    });
+  }
+  it('29 de fevereiro só em ano bissexto', async () => {
+    await assertSucceeds(save('entries', { ...plain(), date: '2028-02-29' }));
+    await assertSucceeds(save('entries', { ...plain(), date: '2000-02-29' }));
+    await assertFails(save('entries', { ...plain(), date: '2030-02-29' }));
+  });
+  it('cartão e compra podem nascer juntos', async () => {
+    const db = gui();
+    const batch = writeBatch(db);
+    batch.set(doc(db, `${HOUSE}/cards/junto`), { ...sample('cards'), id: 'junto' });
+    batch.set(doc(db, `${HOUSE}/entries/junto`), { ...plain(), ...onCard, cardId: 'junto', id: 'junto', categoryId: 'exp-lazer' });
+    await assertSucceeds(batch.commit());
+  });
 });

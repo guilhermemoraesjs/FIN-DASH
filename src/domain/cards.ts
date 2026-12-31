@@ -1,23 +1,23 @@
-import { addMonths, dateIn, dayOf, monthOf, type ISODate, type Month } from './dates';
+import { addMonths, dateIn, monthOf, type ISODate, type Month } from './dates';
 import type { Card } from './types';
 
-type Cycle = Pick<Card, 'closingDay' | 'dueDay'>;
-
-/** A fatura fecha no mesmo mês em que vence só quando o vencimento vem depois do fechamento. */
-const closesInDueMonth = (card: Cycle) => card.dueDay > card.closingDay;
-
-/**
- * Fatura (identificada pelo mês do vencimento) em que uma compra cai.
- * Compra no dia do fechamento já entra na próxima.
- */
-export function invoiceMonthFor(date: ISODate, card: Cycle): Month {
-  const closing = addMonths(monthOf(date), dayOf(date) >= card.closingDay ? 1 : 0);
-  return closesInDueMonth(card) ? closing : addMonths(closing, 1);
-}
+type Cycle = Pick<Card, 'closingDay' | 'dueDay' | 'past'>;
 
 export function invoiceDates(month: Month, card: Cycle): { closing: ISODate; due: ISODate } {
-  const closingMonth = closesInDueMonth(card) ? month : addMonths(month, -1);
-  return { closing: dateIn(closingMonth, card.closingDay), due: dateIn(month, card.dueDay) };
+  const { closingDay, dueDay } = card.past?.find((p) => month <= p.until) ?? card;
+  // A fatura fecha no mesmo mês em que vence só quando o vencimento vem depois do fechamento.
+  const closingMonth = dueDay > closingDay ? month : addMonths(month, -1);
+  return { closing: dateIn(closingMonth, closingDay), due: dateIn(month, dueDay) };
+}
+
+/**
+ * Fatura (identificada pelo mês do vencimento) em que uma compra cai: a primeira que ainda
+ * não fechou. Compra no dia do fechamento já entra na próxima, inclusive em meses curtos.
+ */
+export function invoiceMonthFor(date: ISODate, card: Cycle): Month {
+  let month = monthOf(date);
+  while (invoiceDates(month, card).closing <= date) month = addMonths(month, 1);
+  return month;
 }
 
 /** Fatura que está recebendo compras hoje. */

@@ -1,9 +1,9 @@
-import { invoiceMonthFor } from './cards';
+import { invoiceMonthFor, openInvoiceMonth } from './cards';
 import { addMonths, dayOf, isDate, isMonth, monthOf, monthsBetween, type ISODate, type Month } from './dates';
 import { projectEntry, type Invoice, type Ledger } from './ledger';
-import { formatMoney, splitCents, sumBy, type Cents } from './money';
+import { formatMoney, MAX_AMOUNT, splitCents, sumBy, type Cents } from './money';
 import type {
-  Contribution, Entry, EntryFields, Goal, InvoicePayment, Occurrence, Op, PersonId, Revision, Series,
+  Card, Contribution, Entry, EntryFields, Goal, InvoicePayment, Occurrence, Op, PersonId, Revision, Series,
 } from './types';
 
 /** O que o formulário de lançamento entrega. */
@@ -32,11 +32,14 @@ export class ValidationError extends Error {
   }
 }
 
-const MAX_AMOUNT = 100_000_000_00;
+/** Quantos anos à frente uma data pode estar; além disso é quase certo erro de digitação. */
+const MAX_YEARS_AHEAD = 10;
+const yearOf = (date: ISODate) => Number(date.slice(0, 4));
 const newId = () => crypto.randomUUID();
 const nowISO = () => new Date().toISOString();
 
-export function validateDraft(draft: EntryDraft, ledger: Ledger): Errors {
+/** `original` é a data que o lançamento já tinha: uma parcela distante continua editável. */
+export function validateDraft(draft: EntryDraft, ledger: Ledger, original?: ISODate): Errors {
   const errors: Errors = {};
   const isExpense = draft.kind === 'expense';
   if (!draft.description.trim()) errors.description = 'Dê um nome ao lançamento.';
@@ -44,6 +47,9 @@ export function validateDraft(draft: EntryDraft, ledger: Ledger): Errors {
   if (!Number.isSafeInteger(draft.amount) || draft.amount <= 0) errors.amount = 'Informe um valor maior que zero.';
   else if (draft.amount > MAX_AMOUNT) errors.amount = 'Valor alto demais. Confira os números.';
   if (!isDate(draft.date)) errors.date = 'Informe uma data válida.';
+  else if (yearOf(draft.date) > Math.max(yearOf(ledger.today) + MAX_YEARS_AHEAD, original ? yearOf(original) : 0)) {
+    errors.date = 'Essa data está longe demais. Confira o ano.';
+  }
   if (ledger.category(draft.categoryId)?.kind !== draft.kind) {
     errors.categoryId = isExpense ? 'Escolha uma categoria.' : 'Escolha uma fonte.';
   }
@@ -82,15 +88,18 @@ export function validateDraft(draft: EntryDraft, ledger: Ledger): Errors {
   return errors;
 }
 
-function assertValid(draft: EntryDraft, ledger: Ledger) {
-  const errors = validateDraft(draft, ledger);
+function assertValid(draft: EntryDraft, ledger: Ledger, original?: ISODate) {
+  const errors = validateDraft(draft, ledger, original);
   if (Object.keys(errors).length) throw new ValidationError(errors);
 }
+
+/** Só despesa usa cartão, mesmo que o rascunho traga um cartão escolhido antes. */
+const usesCard = (draft: EntryDraft) => draft.kind === 'expense' && draft.method === 'credit';
 
 /** Garante coerência entre tipo, forma de pagamento, conta e cartão. */
 function fieldsOf(draft: EntryDraft): EntryFields {
   const isExpense = draft.kind === 'expense';
-  const onCard = isExpense && draft.method === 'credit';
+  const onCard = usesCard(draft);
   return {
     kind: draft.kind,
     description: draft.description.trim(),
@@ -107,12 +116,12 @@ function fieldsOf(draft: EntryDraft): EntryFields {
 }
 
 function invoiceOf(draft: EntryDraft, ledger: Ledger): Month | null {
-  const card = draft.method === 'credit' ? ledger.card(draft.cardId) : undefined;
+  const card = usesCard(draft) ? ledger.card(draft.cardId) : undefined;
   return card ? draft.invoiceMonth ?? invoiceMonthFor(draft.date, card) : null;
 }
 
 function statusOf(draft: EntryDraft): Pick<Entry, 'settled' | 'settledOn'> {
-  const settled = draft.settled && draft.method !== 'credit';
+  const settled = draft.settled && !usesCard(draft);
   return { settled, settledOn: settled ? draft.settledOn : null };
 }
 
@@ -171,7 +180,7 @@ const storedFrom = (ledger: Ledger, seriesId: string, index: number) =>
   ledger.db.entries.filter((e) => e.seriesId === seriesId && e.index !== null && e.index >= index);
 
 export function updateEntry(item: Occurrence, draft: EntryDraft, scope: Scope, ledger: Ledger): Op[] {
-  assertValid({ ...draft, repeat: item.seriesId ? 'none' : draft.repeat }, ledger);
+  assertValid({ ...draft, repeat: item.seriesId ? 'none' : draft.repeat }, ledger, item.date);
   const series = ledger.series(item.seriesId);
 
   if (!series || item.index === null) {
@@ -263,15 +272,23 @@ export function payInvoice(
   }
   if (!isDate(date)) throw new Error('Informe uma data válida.');
   if (date > today) throw new Error('A data do pagamento ainda não chegou.');
-  // Id previsível: se os dois registrarem o mesmo pagamento ao mesmo tempo, fica um só.
-  const used = new Set(invoice.payments.map((p) => p.id));
-  let n = 1;
-  while (used.has(`${invoice.card.id}_${invoice.month}_${n}`)) n++;
+  // Id único: dois pagamentos simultâneos nunca ocupam o mesmo lugar. Excesso é conferido no envio.
   const doc: InvoicePayment = {
-    id: `${invoice.card.id}_${invoice.month}_${n}`,
-    cardId: invoice.card.id, invoiceMonth: invoice.month, amount, date, accountId,
+    id: newId(), cardId: invoice.card.id, invoiceMonth: invoice.month, amount, date, accountId,
   };
   return [{ type: 'set', collection: 'payments', doc }];
+}
+
+/** Muda os dias do cartão sem reescrever as datas das faturas que já fecharam ou estão abertas. */
+export function changeCycle(card: Card, closingDay: number, dueDay: number, today: ISODate): Card {
+  if (closingDay === card.closingDay && dueDay === card.dueDay) return card;
+  const until = openInvoiceMonth(today, card);
+  const past = card.past ?? [];
+  const covered = past.length > 0 && past[past.length - 1].until >= until;
+  return {
+    ...card, closingDay, dueDay,
+    past: covered ? past : [...past, { until, closingDay: card.closingDay, dueDay: card.dueDay }].slice(-10),
+  };
 }
 
 export function contribute(
