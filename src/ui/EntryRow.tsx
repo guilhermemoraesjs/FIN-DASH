@@ -1,14 +1,15 @@
 import { Repeat } from 'lucide-react';
 import { useApp } from '../app/state';
 import { setSettled } from '../domain/commands';
-import { dayLabel } from '../domain/dates';
+import { dayLabel, lateLabel } from '../domain/dates';
+import { METHOD_LABEL } from '../domain/labels';
 import { normalize } from '../domain/text';
 import type { Occurrence } from '../domain/types';
 import { CategoryIcon } from './icons';
 import { CheckButton, cx, Money, PersonBadge } from './kit';
 
 /** Linha de lançamento. Compras no cartão não têm "pagar": quem paga é a fatura. */
-export function EntryRow({ item, showCheck = true }: { item: Occurrence; showCheck?: boolean }) {
+export function EntryRow({ item, showCheck = true, agenda }: { item: Occurrence; showCheck?: boolean; agenda?: boolean }) {
   const { ledger, today, run, openEditor } = useApp();
   const category = ledger.category(item.categoryId);
   const income = item.kind === 'income';
@@ -31,7 +32,7 @@ export function EntryRow({ item, showCheck = true }: { item: Occurrence; showChe
         <span className="row-text">
           <strong>{item.description}</strong>
           <span>
-            <em className={cx(late && 'late')}>{late ? `Atrasado, ${dayLabel(item.date)}` : dayLabel(item.date)}</em>
+            {(late || !agenda) && <em className={cx(late && 'late')}>{late ? agenda ? lateLabel(item.date, today) : `Atrasado, ${dayLabel(item.date)}` : dayLabel(item.date)}</em>}
             <PersonBadge id={item.person} />
             {source && <em>{source}</em>}
             {item.costs !== undefined && <em>custos de <Money value={item.costs} /></em>}
@@ -39,6 +40,7 @@ export function EntryRow({ item, showCheck = true }: { item: Occurrence; showChe
             {item.recurring && <Repeat size={12} aria-label="Recorrente" />}
             {item.tag && <em className="tag">{item.tag}</em>}
           </span>
+          {agenda && <span>{[category?.name, item.method && METHOD_LABEL[item.method]].filter(Boolean).join(', ')}</span>}
         </span>
         <Money value={item.amount} className="row-amount" />
       </button>

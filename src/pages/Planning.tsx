@@ -1,8 +1,8 @@
 import { CalendarDays, CreditCard } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useState } from 'react';
 import { useApp } from '../app/state';
 import { contribute } from '../domain/commands';
-import { dateIn, dayLabel, daysInMonth, monthLabel, monthOf, monthRange, monthShort, monthTiny, weekdayOf } from '../domain/dates';
+import { dateIn, dayLabel, daysInMonth, isDate, monthLabel, monthOf, monthRange, monthShort, monthTiny, weekdayOf } from '../domain/dates';
 import { formatMoney, formatMoneyShort, formatPercent, sumBy } from '../domain/money';
 import { findAdjustments, monthRow } from '../domain/reports';
 import { BillRow } from '../ui/BillRow';
@@ -13,8 +13,10 @@ import { cx, Empty, MoneyInput, Money, MonthNav, PageHeader } from '../ui/kit';
 import { ExtraIncome, ExtraSummary } from './ExtraIncome';
 import { Verdict } from './Overview';
 
-export function Planning({ view }: { view: string }) {
+export function Planning({ view, param }: { view: string; param: string }) {
   const { month, setMonth, today } = useApp();
+  // Endereço com um dia abre o mês dele, inclusive em outra aba ou ao recarregar.
+  useLayoutEffect(() => { if (isDate(param)) setMonth(monthOf(param)); }, [param]);
   const tabs = [
     { id: '', label: 'Mês' }, { id: 'renda', label: 'Renda extra' }, { id: 'futuro', label: 'Próximos meses' }, { id: 'calendario', label: 'Calendário' },
   ];
@@ -26,7 +28,7 @@ export function Planning({ view }: { view: string }) {
           <a key={t.id} href={`#/planejamento${t.id && `/${t.id}`}`} aria-current={view === t.id ? 'page' : undefined}>{t.label}</a>
         ))}
       </nav>
-      {view === 'renda' ? <ExtraIncome key={month} /> : view === 'futuro' ? <Future /> : view === 'calendario' ? <Calendar key={month} /> : <MonthPlan key={month} />}
+      {view === 'renda' ? <ExtraIncome key={month} /> : view === 'futuro' ? <Future /> : view === 'calendario' ? <Calendar key={month + param} day={param} /> : <MonthPlan key={month} />}
     </>
   );
 }
@@ -249,12 +251,12 @@ export const axisMoney = (cents: number): string => {
   return value.toLocaleString('pt-BR', { maximumFractionDigits: 0 });
 };
 
-function Calendar() {
+function Calendar({ day: asked }: { day: string }) {
   const { ledger, month, today } = useApp();
   const bills = ledger.bills(month);
   const incomes = ledger.incomes(month);
   const days = Array.from({ length: daysInMonth(month) }, (_, i) => dateIn(month, i + 1));
-  const [selected, setSelected] = useState(monthOf(today) === month ? today : days[0]);
+  const [selected, setSelected] = useState(days.includes(asked) ? asked : monthOf(today) === month ? today : days[0]);
   const on = (date: string) => ({ bills: bills.filter((b) => b.date === date), incomes: incomes.filter((o) => o.date === date) });
   const day = on(selected);
   return (

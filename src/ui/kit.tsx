@@ -9,11 +9,11 @@ export function Money({ value, className }: { value: Cents; className?: string }
   return <span className={cx('num', className)}>{formatMoney(value)}</span>;
 }
 
-export function PageHeader(props: { title: string; children?: ReactNode }) {
+export function PageHeader(props: { title: string; subtitle?: string; children?: ReactNode }) {
   return (
     <header className="page-header">
-      <h1>{props.title}</h1>
-      <div className="page-actions">{props.children}</div>
+      {props.subtitle ? <div><h1>{props.title}</h1><p className="muted">{props.subtitle}</p></div> : <h1>{props.title}</h1>}
+      {props.children && <div className="page-actions">{props.children}</div>}
     </header>
   );
 }

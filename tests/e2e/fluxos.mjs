@@ -293,7 +293,7 @@ try {
   await context.close();
 
   await step('todas as telas cabem no celular, no tablet e no computador', async () => {
-    const pages = ['inicio', 'entradas', 'saidas', 'saidas/parcelas', 'planejamento', 'planejamento/renda', 'planejamento/futuro',
+    const pages = ['hoje', 'inicio', 'entradas', 'saidas', 'saidas/parcelas', 'planejamento', 'planejamento/renda', 'planejamento/futuro',
       'planejamento/calendario', 'cartoes', 'cartoes/contas', 'relatorios', 'metas', 'config'];
     const sizes = [['celular', 375, 812, 'light'], ['tablet', 834, 1112, 'light'], ['computador', 1440, 900, 'light'], ['escuro', 375, 812, 'dark']];
     await Promise.all(sizes.map(async ([name, width, height, colorScheme]) => {

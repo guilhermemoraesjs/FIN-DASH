@@ -357,3 +357,14 @@ body:has(dialog[open]) { overflow: hidden; }
 .release { display: grid; gap: 14px; padding: 6px 0 12px; } .release h3 { margin: 0 0 6px; font-size: 13px; font-weight: 500; color: var(--ink-2); }
 .release ul { display: grid; gap: 7px; font-size: 14px; } .release li { padding-left: 16px; position: relative; } .release li::before { content: ''; position: absolute; left: 2px; top: .6em; width: 5px; height: 5px; border-radius: 50%; background: var(--fill-2); }
 @media (min-width: 1000px) { .panel + .columns, .columns + .columns { margin-top: 20px; } }
+
+/* Hoje */
+.today { display: grid; gap: 16px; } .today > *, .today .stack > .panel { margin: 0; min-width: 0; }
+@media (min-width: 1000px) {
+  .today { grid-template: auto 1fr / minmax(0, 7fr) minmax(0, 5fr); gap: 20px; align-items: start; } .today > :nth-child(2) { grid-area: 1 / 2 / 3; }
+}
+.agenda .verdict { margin-bottom: 22px; } .agenda .verdict strong { font-size: clamp(34px, 10vw, 46px); }
+.mini-list strong { font-weight: 500; } .end { text-align: right; } .stack .flow + .facts { margin-top: 20px; }
+.fold summary { display: flex; justify-content: space-between; align-items: center; min-height: 28px; cursor: pointer; list-style: none; } .fold summary::-webkit-details-marker { display: none; }
+.fold summary svg { color: var(--ink-2); transition: transform .2s; } .fold[open] summary svg { transform: rotate(180deg); } .fold[open] summary { margin-bottom: 12px; } .fold .people-table { margin-bottom: 0; }
+.agenda .row-text strong { white-space: normal; } .facts div { gap: 12px; } .facts dd { white-space: nowrap; } .goal-lines li > span:nth-child(2) { text-align: right; }

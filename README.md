@@ -28,13 +28,16 @@ Não coloque os e-mails no repositório: ele é público.
 - **Renda extra** (`extra.ts`): necessidade = despesas previstas − receitas previsíveis. Vale a maior entre a necessidade e a meta voluntária. Uber, plantões e as fontes marcadas como renda extra não são previsíveis: diminuem o que falta, não a necessidade.
 - **Ganhos** de Uber e plantão são entradas comuns, lidas pelas duas telas, e por isso contam uma vez só. No Uber, `amount` é o valor líquido e `costs` guarda os custos.
 - **Metas do mês** ficam em `plans`, um documento por mês, e não passam para o seguinte. Só o valor padrão do plantão continua até ser trocado.
+- **Hoje** (`today.ts`) só lê o `Ledger`, sempre no mês atual. As contas vêm de `bills`, onde a compra no cartão existe apenas dentro da fatura. Atrasadas de meses anteriores aparecem na agenda e ficam fora da conta do mês.
+- **Disponível após compromissos** = recebido − pago − guardado em metas (menos o retirado no mês) − a pagar no mês. Não é saldo de banco.
+- **O dia** é o de Brasília em qualquer aparelho (`dates.ts`).
 - **Fontes de nome livre** são categorias de entrada. O mesmo nome, mesmo com outra grafia, usa a mesma fonte.
 
 ## Versões e novidades
 
 O número, o texto e o histórico ficam em `src/domain/releases.json`, dentro do próprio app. Nada disso é gravado no Firestore.
 
-1. Depois que uma versão estiver publicada, a primeira mudança no app abre a próxima: `npm run versao -- nova 1.1 "Título"`. A anterior recebe a data em que foi publicada.
+1. Depois que uma versão estiver publicada, a primeira mudança no app abre a próxima: `npm run versao -- nova 1.1 "Título"`. A anterior recebe a data em que foi publicada. Se ela ainda não foi, `npm run versao -- datar` completa a data depois; sem isso, a conferência não passa. Cada versão vai à `main` separada, uma por vez.
 2. Descreva no arquivo só o que foi feito.
 3. `npm run versao -- verificar origin/main` falha se o app mudou sem versão nova ou se o texto de uma versão publicada foi alterado. O GitHub faz a mesma conferência em cada pull request para a `main`.
 

@@ -127,6 +127,23 @@ await finish(async () => {
     for (const page of pages) assert.equal(await page.getByText('precisa de decisão').count(), 0);
   });
 
+  await step('Hoje: conta criada e paga por um muda a agenda do outro, sem internet inclusive', async () => {
+    await go(tati.page, 'hoje');
+    await addExpense(gui.page, 'Conta de hoje', '80');
+    await go(gui.page, 'hoje');
+    const row = tati.page.locator('.agenda .row', { hasText: 'Conta de hoje' });
+    await row.waitFor();
+    const due = async (page) => (await page.locator('.agenda .verdict strong').innerText());
+    assert.equal(await due(gui.page), await due(tati.page));
+    await tati.context.setOffline(true);
+    await tati.page.getByRole('button', { name: 'Marcar Conta de hoje como pago' }).click();
+    await gui.page.getByRole('button', { name: 'Marcar Conta de hoje como pago' }).waitFor();
+    await tati.context.setOffline(false);
+    await gui.page.getByRole('button', { name: 'Desmarcar Conta de hoje como pago' }).waitFor({ timeout: 30000 });
+    assert.equal((await documents('entries')).filter((e) => e.description === 'Conta de hoje').length, 1);
+    assert.equal(await due(gui.page), await due(tati.page));
+  });
+
   await step('nome da fonte trocado por um aparece para o outro', async () => {
     await go(gui.page, 'config');
     await gui.page.getByRole('radio', { name: 'Entradas' }).check();

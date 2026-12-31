@@ -1,5 +1,5 @@
 import {
-  ArrowDownLeft, ArrowUpRight, CalendarRange, ChartNoAxesColumn, CreditCard, Ellipsis, House, Plus,
+  ArrowDownLeft, ArrowUpRight, CalendarCheck, CalendarRange, ChartNoAxesColumn, CreditCard, Ellipsis, House, Plus,
   Settings as SettingsIcon, Target, type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -11,13 +11,15 @@ import { Overview } from '../pages/Overview';
 import { Planning } from '../pages/Planning';
 import { Reports } from '../pages/Reports';
 import { Settings } from '../pages/Settings';
+import { Today } from '../pages/Today';
 import { EntryEditor } from '../ui/EntryEditor';
 import { cx, Sheet } from '../ui/kit';
 import { Notices } from '../ui/Notices';
 import { useApp } from './state';
 
 const MODULES: { id: string; label: string; short?: string; icon: LucideIcon; primary?: boolean }[] = [
-  { id: 'inicio', label: 'Visão geral', short: 'Início', icon: House, primary: true },
+  { id: 'hoje', label: 'Hoje', icon: CalendarCheck, primary: true },
+  { id: 'inicio', label: 'Visão geral', icon: House },
   { id: 'entradas', label: 'Entradas', icon: ArrowDownLeft, primary: true },
   { id: 'saidas', label: 'Saídas', icon: ArrowUpRight, primary: true },
   { id: 'planejamento', label: 'Planejamento', short: 'Plano', icon: CalendarRange, primary: true },
@@ -36,7 +38,7 @@ function useRoute() {
     window.addEventListener('hashchange', update);
     return () => window.removeEventListener('hashchange', update);
   }, []);
-  return { page: MODULES.some((m) => m.id === parts[0]) ? parts[0] : 'inicio', view: parts[1] ?? '', param: parts[2] ?? '' };
+  return { page: MODULES.some((m) => m.id === parts[0]) ? parts[0] : 'hoje', view: parts[1] ?? '', param: parts[2] ?? '' };
 }
 
 export function App() {
@@ -79,10 +81,11 @@ export function App() {
       <main id="conteudo" ref={main} tabIndex={-1}>
         <Notices />
         <div key={page} className="page">
+          {page === 'hoje' && <Today />}
           {page === 'inicio' && <Overview />}
           {page === 'entradas' && <Incomes />}
           {page === 'saidas' && <Expenses view={view} />}
-          {page === 'planejamento' && <Planning view={view} />}
+          {page === 'planejamento' && <Planning view={view} param={param} />}
           {page === 'cartoes' && <Cards view={view} param={param} />}
           {page === 'relatorios' && <Reports />}
           {page === 'metas' && <Goals />}

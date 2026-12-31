@@ -25,11 +25,11 @@ export function Verdict({ s }: { s: MonthSummary }) {
 }
 
 /** Entradas e saídas na mesma escala: a parte cheia já aconteceu, a clara ainda falta. */
-function Flow({ s }: { s: MonthSummary }) {
+export function Flow({ s, planned }: { s: MonthSummary; planned?: boolean }) {
   const max = Math.max(s.incomePlanned, s.expensePlanned, 1);
   const lines = [
-    { key: 'in', label: 'Entradas', href: '#/entradas', total: s.incomePlanned, done: s.incomeReceived, doneLabel: 'recebidos', left: s.incomePending, leftLabel: 'a receber' },
-    { key: 'out', label: 'Saídas', href: '#/saidas', total: s.expensePlanned, done: s.expensePaid, doneLabel: 'pagos', left: s.expensePending, leftLabel: 'a pagar' },
+    { key: 'in', label: planned ? 'Entradas previstas' : 'Entradas', href: '#/entradas', total: s.incomePlanned, done: s.incomeReceived, doneLabel: 'recebidos', left: s.incomePending, leftLabel: 'a receber' },
+    { key: 'out', label: planned ? 'Saídas previstas' : 'Saídas', href: '#/saidas', total: s.expensePlanned, done: s.expensePaid, doneLabel: 'pagos', left: s.expensePending, leftLabel: 'a pagar' },
   ];
   return (
     <div className="flow">
@@ -50,8 +50,24 @@ function Flow({ s }: { s: MonthSummary }) {
   );
 }
 
+/** Primeiros passos, enquanto não há nada cadastrado. */
+export function Welcome() {
+  const { openEditor } = useApp();
+  return (
+    <section className="panel welcome">
+      <h2>Comecem pelo que se repete</h2>
+      <p>Com salários, contas fixas e cartões cadastrados, os próximos meses já aparecem preenchidos.</p>
+      <ol>
+        <li><button className="link" onClick={() => openEditor({ mode: 'new', kind: 'income' })}>Cadastrar um salário</button> como entrada recorrente</li>
+        <li><a className="link" href="#/cartoes">Cadastrar os cartões</a> com fechamento e vencimento</li>
+        <li><button className="link" onClick={() => openEditor({ mode: 'new', kind: 'expense' })}>Cadastrar uma conta fixa</button>, como aluguel ou financiamento</li>
+      </ol>
+    </section>
+  );
+}
+
 export function Overview() {
-  const { ledger, month, setMonth, today, openEditor } = useApp();
+  const { ledger, month, setMonth, today } = useApp();
   const [showOverdue, setShowOverdue] = useState(false);
   const s = ledger.summary(month);
   const pending = ledger.bills(month).filter((b) => b.pending > 0);
@@ -66,15 +82,7 @@ export function Overview() {
       <PageHeader title="Visão geral"><MonthNav month={month} today={today} onChange={setMonth} /></PageHeader>
 
       {isEmpty(ledger.db) ? (
-        <section className="panel welcome">
-          <h2>Comecem pelo que se repete</h2>
-          <p>Com salários, contas fixas e cartões cadastrados, os próximos meses já aparecem preenchidos.</p>
-          <ol>
-            <li><button className="link" onClick={() => openEditor({ mode: 'new', kind: 'income' })}>Cadastrar um salário</button> como entrada recorrente</li>
-            <li><a className="link" href="#/cartoes">Cadastrar os cartões</a> com fechamento e vencimento</li>
-            <li><button className="link" onClick={() => openEditor({ mode: 'new', kind: 'expense' })}>Cadastrar uma conta fixa</button>, como aluguel ou financiamento</li>
-          </ol>
-        </section>
+        <Welcome />
       ) : (
         <>
           <section className="hero">
