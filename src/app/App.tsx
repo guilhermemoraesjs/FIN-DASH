@@ -41,7 +41,7 @@ function useRoute() {
 
 export function App() {
   const { page, view, param } = useRoute();
-  const { editor, openEditor } = useApp();
+  const { editor, openEditor, news } = useApp();
   const [menu, setMenu] = useState<'add' | 'more' | null>(null);
   const main = useRef<HTMLElement>(null);
   const module = MODULES.find((m) => m.id === page)!;
@@ -51,6 +51,10 @@ export function App() {
     window.scrollTo(0, 0);
     setMenu(null);
   }, [module, view]);
+
+  // Com novidade não vista, Configurações já abre nela.
+  const hrefOf = (id: string) => (id === 'config' && news ? '#/config/novidades' : `#/${id}`);
+  const mark = (show: boolean) => show && news && <i className="dot" role="img" aria-label="Novidades" />;
 
   const add = (kind: 'income' | 'expense') => {
     setMenu(null);
@@ -66,8 +70,8 @@ export function App() {
         <span className="brand">FIN<b>DASH</b></span>
         <button className="btn primary add" onClick={() => setMenu('add')}><Plus size={18} /><span>Novo lançamento</span></button>
         {MODULES.map((m) => (
-          <a key={m.id} href={`#/${m.id}`} aria-current={m.id === page ? 'page' : undefined} title={m.label}>
-            <m.icon size={19} strokeWidth={1.8} aria-hidden /><span>{m.label}</span>
+          <a key={m.id} href={hrefOf(m.id)} aria-current={m.id === page ? 'page' : undefined} title={m.label}>
+            <m.icon size={19} strokeWidth={1.8} aria-hidden /><span>{m.label}</span>{mark(m.id === 'config')}
           </a>
         ))}
       </nav>
@@ -82,7 +86,7 @@ export function App() {
           {page === 'cartoes' && <Cards view={view} param={param} />}
           {page === 'relatorios' && <Reports />}
           {page === 'metas' && <Goals />}
-          {page === 'config' && <Settings />}
+          {page === 'config' && <Settings view={view} />}
         </div>
       </main>
 
@@ -94,7 +98,7 @@ export function App() {
           </a>
         ))}
         <button className={cx(!module.primary && 'on')} onClick={() => setMenu('more')} aria-haspopup="dialog">
-          <Ellipsis size={22} strokeWidth={1.8} aria-hidden /><span>Mais</span>
+          <Ellipsis size={22} strokeWidth={1.8} aria-hidden /><span>Mais{mark(true)}</span>
         </button>
       </nav>
 
@@ -102,7 +106,7 @@ export function App() {
         <Sheet title="Novo lançamento" onClose={() => setMenu(null)}>
           <div className="choices">
             <button onClick={() => add('expense')}><strong>Despesa</strong><span>Conta, compra, parcela ou gasto no cartão</span></button>
-            <button onClick={() => add('income')}><strong>Entrada</strong><span>Salário, Uber ou renda extra</span></button>
+            <button onClick={() => add('income')}><strong>Entrada</strong><span>Salário, Uber, plantão ou outra fonte</span></button>
           </div>
         </Sheet>
       )}
@@ -110,8 +114,8 @@ export function App() {
         <Sheet title="Mais" onClose={() => setMenu(null)}>
           <div className="more-list">
             {MODULES.filter((m) => !m.primary).map((m) => (
-              <a key={m.id} href={`#/${m.id}`} onClick={() => setMenu(null)} aria-current={m.id === page ? 'page' : undefined}>
-                <m.icon size={20} strokeWidth={1.8} aria-hidden />{m.label}
+              <a key={m.id} href={hrefOf(m.id)} onClick={() => setMenu(null)} aria-current={m.id === page ? 'page' : undefined}>
+                <m.icon size={20} strokeWidth={1.8} aria-hidden />{m.label}{mark(m.id === 'config')}
               </a>
             ))}
           </div>

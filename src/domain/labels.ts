@@ -1,9 +1,14 @@
-import type { AccountType, GoalType, Nature, PaymentMethod } from './types';
+import type { AccountType, GoalType, Nature, Need, PaymentMethod } from './types';
 
 export const NATURE_LABEL: Record<Nature, string> = {
   fixed: 'Fixa',
   variable: 'Variável',
   oneoff: 'Pontual',
+};
+
+export const NEED_LABEL: Record<Need, string> = {
+  essential: 'Essencial',
+  other: 'Outras',
 };
 
 export const METHOD_LABEL: Record<PaymentMethod, string> = {

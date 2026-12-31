@@ -1,0 +1,22 @@
+[
+  {
+    "version": "1.0",
+    "date": null,
+    "title": "O novo FIN-DASH",
+    "news": [
+      "Entradas, saídas, cartões, parcelas, contas fixas, metas e relatórios em um só lugar, com login do Google para Gui e Tati.",
+      "Os dois aparelhos ficam iguais. Sem internet, o que você registrar é enviado depois.",
+      "Cada despesa é Essencial ou Outras, com totais separados no planejamento e nos relatórios.",
+      "Planejamento › Renda extra mostra quanto é preciso ganhar além dos salários.",
+      "Uber do Gui: ganhos, custos, dias trabalhados e quanto falta por dia.",
+      "Plantões da Tati: valor por plantão, quantos já foram feitos e quantos faltam.",
+      "Entradas com fonte de nome livre, como “Venda” ou “Reembolso”.",
+      "Esta área de novidades, com o histórico de todas as versões."
+    ],
+    "improvements": [
+      "Nomes de despesas já usados aparecem como sugestão.",
+      "Relatórios de entradas por fonte e de despesas por nome."
+    ],
+    "fixes": []
+  }
+]

@@ -2,6 +2,7 @@ import { Repeat } from 'lucide-react';
 import { useApp } from '../app/state';
 import { setSettled } from '../domain/commands';
 import { dayLabel } from '../domain/dates';
+import { normalize } from '../domain/text';
 import type { Occurrence } from '../domain/types';
 import { CategoryIcon } from './icons';
 import { CheckButton, cx, Money, PersonBadge } from './kit';
@@ -12,6 +13,7 @@ export function EntryRow({ item, showCheck = true }: { item: Occurrence; showChe
   const category = ledger.category(item.categoryId);
   const income = item.kind === 'income';
   const late = !item.settled && item.dueDate < today && !item.cardId;
+  const source = income && category && normalize(category.name) !== normalize(item.description) ? category.name : null;
   const done = income ? 'recebido' : 'pago';
   return (
     <li className={cx('row', item.settled && !item.cardId && 'settled')}>
@@ -31,6 +33,8 @@ export function EntryRow({ item, showCheck = true }: { item: Occurrence; showChe
           <span>
             <em className={cx(late && 'late')}>{late ? `Atrasado, ${dayLabel(item.date)}` : dayLabel(item.date)}</em>
             <PersonBadge id={item.person} />
+            {source && <em>{source}</em>}
+            {item.costs !== undefined && <em>custos de <Money value={item.costs} /></em>}
             {item.installment && <em>{item.installment.number} de {item.installment.total}</em>}
             {item.recurring && <Repeat size={12} aria-label="Recorrente" />}
             {item.tag && <em className="tag">{item.tag}</em>}

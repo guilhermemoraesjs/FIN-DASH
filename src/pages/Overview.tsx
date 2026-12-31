@@ -6,6 +6,7 @@ import type { MonthSummary } from '../domain/ledger';
 import { formatMoney, formatMoneyShort, formatPercent, sumBy } from '../domain/money';
 import { BillRow } from '../ui/BillRow';
 import { EntryRow } from '../ui/EntryRow';
+import { ExtraSummary } from './ExtraIncome';
 import { cx, Empty, Meter, Money, MonthNav, PageHeader } from '../ui/kit';
 
 /** Frase que responde, sem exigir conta de cabeça, se o mês fecha. */
@@ -121,6 +122,7 @@ export function Overview() {
             </section>
 
             <div className="stack">
+              <ExtraSummary onlyIfUsed />
               <section className="panel">
                 <div className="panel-head"><h2>Próximos meses</h2><a className="link small" href="#/planejamento/futuro">Detalhar</a></div>
                 <ul className="ahead">

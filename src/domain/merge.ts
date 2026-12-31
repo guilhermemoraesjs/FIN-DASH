@@ -1,8 +1,9 @@
 import { isArchivable, setArchived } from './archive';
 import { projectEntry } from './ledger';
 import { invalidField } from './schema';
-import { DEFAULT_CATEGORIES } from './seed';
-import type { CollectionName, Database, Doc, Entry, Op, Series } from './types';
+import { DEFAULT_CATEGORIES, emptyPlan } from './seed';
+import { normalize } from './text';
+import type { Category, CollectionName, Database, Doc, Entry, MonthPlan, Op, Series } from './types';
 
 /**
  * Alteração feita por uma pessoa: o que ela via (`base`) e o que ela quis (`after`). No envio,
@@ -75,6 +76,8 @@ export function lookupIn(db: Database): Lookup {
 /** O que existe mesmo sem documento próprio. */
 function implicit(collection: CollectionName, id: string, hint: Doc | null, lookup: Lookup): Doc | null {
   if (collection === 'categories') return DEFAULT_CATEGORIES.find((c) => c.id === id) ?? null;
+  // Sem isto, a primeira meta de cada um no mesmo mês viraria conflito.
+  if (collection === 'plans') return emptyPlan(id);
   if (collection !== 'entries') return null;
   const { seriesId, index } = (hint ?? {}) as Partial<Entry>;
   const series = seriesId ? lookup('series', seriesId) as Series | null : null;
@@ -102,7 +105,7 @@ export const newChange = (label: string, parts: Part[]): Change =>
 
 /** Desfazer a criação de um cadastro o arquiva: outro aparelho pode já ter usado. */
 const undone = (p: Part): Doc | null =>
-  p.before ?? (p.after && isArchivable(p.collection) ? p.base ?? setArchived(p.after, true) : null);
+  p.before ?? (p.collection === 'plans' ? p.base : p.after && isArchivable(p.collection) ? p.base ?? setArchived(p.after, true) : null);
 
 export const invert = (change: Change): Change => newChange('Desfazer', change.parts.map((p) => (
   { ...p, before: p.after, after: undone(p), base: p.after })));
@@ -111,10 +114,14 @@ export const invert = (change: Change): Change => newChange('Desfazer', change.p
 function groupOf(collection: CollectionName, field: string, docs: Doc[]): string {
   if (collection === 'entries') {
     if (field === 'settledOn') return 'settled';
+    if (field === 'costs') return 'amount';
     if (['method', 'accountId', 'cardId', 'invoiceMonth'].includes(field)) return 'method';
     // No cartão, a data decide a fatura.
     if (field === 'date' && docs.some((d) => (d as Entry).cardId)) return 'method';
   }
+  // Reais e porcentagem não se misturam.
+  if (collection === 'plans' && ['uber', 'shifts'].includes(field) &&
+    new Set(docs.map((d) => (d as MonthPlan).split)).size > 1) return 'split';
   if (collection === 'series' && field === 'endIndex') return 'revisions';
   if (collection === 'cards' && ['dueDay', 'past'].includes(field)) return 'closingDay';
   return field;
@@ -154,6 +161,7 @@ function merge(collection: CollectionName, base: Doc, mine: Doc, theirs: Doc) {
   return { conflicts, preferMine: preferMine as unknown as Doc, preferTheirs: preferTheirs as unknown as Doc };
 }
 
+const sameName = (a: Category, b: Category) => a.kind === b.kind && normalize(a.name) === normalize(b.name);
 const EDITED = 'Vocês dois mudaram a mesma informação.';
 
 /** Compara a alteração com o servidor. Ou tudo pode ser gravado, ou nada é. */
@@ -173,6 +181,7 @@ export function mergeChange(change: Change, lookup: Lookup): { writes: Write[]; 
     if (stored && same(stored, after)) return; // Já chegou: reenvio depois de uma queda.
     if (!base) {
       if (!stored) writes.push({ collection, id, doc: after });
+      else if (collection === 'categories' && sameName(stored as Category, after as Category)) return; // Os dois criaram a mesma.
       else differences.push({ part: i, theirs: stored, fields: [], mine: after, kept: stored });
       return;
     }

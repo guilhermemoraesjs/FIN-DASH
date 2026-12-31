@@ -2,10 +2,26 @@ import { useMemo, useState } from 'react';
 import { useApp } from '../app/state';
 import { monthLabel, monthShort } from '../domain/dates';
 import { formatMoney, formatPercent } from '../domain/money';
-import { buildReport, type MonthRow } from '../domain/reports';
+import { buildReport, type MonthRow, type Report } from '../domain/reports';
 import { Columns, RankBars } from '../ui/charts';
 import { cx, Empty, Money, MonthNav, PageHeader, PersonBadge, Segmented } from '../ui/kit';
 import { axisMoney } from './Planning';
+
+function NeedTable({ needs }: { needs: Report['needs'] }) {
+  const { essential, other } = needs;
+  const rows = [
+    ['Essenciais', essential], ['Outras', other],
+    ['Total', { planned: essential.planned + other.planned, paid: essential.paid + other.paid, pending: essential.pending + other.pending }],
+  ] as const;
+  return (
+    <table className="data need-table">
+      <thead><tr><th /><th>Previsto</th><th>Pago</th><th>Pendente</th></tr></thead>
+      <tbody>{rows.map(([label, t]) => (
+        <tr key={label}><th>{label}</th><td><Money value={t.planned} /></td><td><Money value={t.paid} /></td><td><Money value={t.pending} /></td></tr>
+      ))}</tbody>
+    </table>
+  );
+}
 
 export function Reports() {
   const { ledger, month, setMonth, today } = useApp();
@@ -81,12 +97,30 @@ export function Reports() {
               series={[{ key: 'f', label: 'Fixas', color: 'var(--c-fixed)' }, { key: 'v', label: 'Variáveis e pontuais', color: 'var(--c-variable)' }]} {...money} />
           </section>
           <section className="panel">
+            <div className="panel-head"><h2>Essenciais e outras</h2></div>
+            <div className="table-scroll"><NeedTable needs={report.needs} /></div>
+            <Columns stacked title="Despesas essenciais e outras por mês" rows={chart((r) => ({ e: r.needs.essential.planned, o: r.needs.other.planned }))}
+              series={[{ key: 'e', label: 'Essenciais', color: 'var(--c-fixed)' }, { key: 'o', label: 'Outras', color: 'var(--c-variable)' }]} {...money} />
+          </section>
+          <section className="panel">
             <div className="panel-head"><h2>Gastos no cartão</h2></div>
             <Columns title="Faturas por mês" rows={chart((r) => ({ v: r.card }))}
               series={[{ key: 'v', label: 'Faturas', color: 'var(--c-out)' }]} {...money} height={170} />
             {report.cards.length > 1 && <RankBars format={formatMoney} rows={report.cards.map((c) => ({ id: c.id, label: c.name, value: c.amount }))} />}
           </section>
 
+          {report.sources.length > 0 && (
+            <section className="panel">
+              <div className="panel-head"><h2>Entradas por fonte</h2></div>
+              <RankBars format={formatMoney} rows={report.sources.map((c) => ({ id: c.category.id, label: c.category.name, value: c.amount, note: formatPercent(c.share), color: 'var(--c-in)' }))} />
+            </section>
+          )}
+          {report.names.length > 0 && (
+            <section className="panel">
+              <div className="panel-head"><h2>Maiores despesas por nome</h2></div>
+              <RankBars format={formatMoney} rows={report.names.slice(0, 8).map((n) => ({ id: n.id, label: n.name, value: n.amount }))} />
+            </section>
+          )}
           {report.tags.length > 0 && (
             <section className="panel">
               <div className="panel-head"><h2>Por etiqueta</h2></div>

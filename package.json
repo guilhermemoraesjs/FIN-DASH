@@ -1,7 +1,7 @@
 {
   "name": "fin-dash",
   "private": true,
-  "version": "2.0.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -11,9 +11,11 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run --exclude 'tests/rules/**' --exclude 'tests/e2e/**'",
     "test:rules": "firebase emulators:exec --only firestore --project demo-fin-dash \"vitest run tests/rules\"",
-    "test:e2e": "node tests/e2e/fluxos.mjs",
+    "test:e2e": "node tests/e2e/fluxos.mjs && node tests/e2e/renda.mjs",
     "test:sync": "firebase emulators:exec --only firestore,auth --project demo-fin-dash \"node tests/e2e/sincronizacao.mjs\"",
-    "test:restore": "firebase emulators:exec --only firestore,auth --project demo-fin-dash \"node tests/e2e/restauracao.mjs\""
+    "test:restore": "firebase emulators:exec --only firestore,auth --project demo-fin-dash \"node tests/e2e/restauracao.mjs\"",
+    "versao": "node --disable-warning=ExperimentalWarning scripts/versao.mjs",
+    "test:versions": "node tests/e2e/versoes.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^6.0.2",

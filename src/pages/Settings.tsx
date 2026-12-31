@@ -4,10 +4,14 @@ import { useApp } from '../app/state';
 import { applyTheme, readTheme, type Theme } from '../app/theme';
 import { exportBackup, exportCsv, parseBackup } from '../domain/backup';
 import { addMonths, monthRange, monthsBetween, today as currentDay } from '../domain/dates';
+import { ownCategory } from '../domain/names';
+import { isExtra, SHIFT, UBER } from '../domain/seed';
+import { normalize } from '../domain/text';
 import { personName, type Category, type EntryKind } from '../domain/types';
 import { CATEGORY_ICONS, CategoryIcon } from '../ui/icons';
 import { download } from '../ui/download';
 import { Leave } from '../ui/Leave';
+import { Releases } from '../ui/Releases';
 import { Restore } from '../ui/Restore';
 import type { RestorePlan } from '../data/restore';
 import { ArchiveButton, ArchiveNote } from '../ui/Archive';
@@ -19,7 +23,7 @@ const SYNC_TEXT = {
   offline: 'Sem conexão. As alterações serão enviadas quando a internet voltar.',
 };
 
-export function Settings() {
+export function Settings({ view }: { view: string }) {
   const { ledger, me, store, status, today, notify, dismissToast, logout } = useApp();
   const [theme, setTheme] = useState<Theme>(readTheme);
   const [kind, setKind] = useState<EntryKind>('expense');
@@ -60,7 +64,7 @@ export function Settings() {
                   <button className="row-main" onClick={() => setEditing(c)}>
                     <CategoryIcon name={c.icon} />
                     <span className="row-text"><strong>{c.name}</strong></span>
-                    <span className="muted">{!c.active ? 'Arquivada' : c.adjustable ? 'Ajustável' : ''}</span>
+                    <span className="muted">{!c.active ? 'Arquivada' : c.adjustable ? 'Ajustável' : isExtra(c) ? 'Renda extra' : ''}</span>
                   </button>
                 </li>
               ))}
@@ -68,6 +72,7 @@ export function Settings() {
           </section>
         </div>
         <div className="stack">
+          <Releases focus={view === 'novidades'} />
           <section className="panel">
             <div className="panel-head"><h2>Aparência</h2></div>
             <Segmented<Theme> label="Aparência" value={theme} onChange={(t) => { setTheme(t); applyTheme(t); }}
@@ -111,19 +116,22 @@ export function Settings() {
 }
 
 function CategoryForm({ category, kind, onClose }: { category: Category | null; kind: EntryKind; onClose(): void }) {
-  const { ledger: live, run } = useApp();
+  const { ledger: live, run, status } = useApp();
   const [ledger] = useState(live);
-  const [form, setForm] = useState<Category>(category ?? { id: crypto.randomUUID(), kind, name: '', icon: 'dots', adjustable: false, active: true });
+  const [form, setForm] = useState<Category>(category ?? { id: '', kind, name: '', icon: 'dots', adjustable: false, active: true });
   const [tried, setTried] = useState(false);
   const set = (patch: Partial<Category>) => setForm({ ...form, ...patch });
   const name = form.name.trim();
-  const repeated = ledger.categories.find((c) => c.id !== form.id && c.kind === form.kind && c.name.toLowerCase() === name.toLowerCase());
+  const repeated = ledger.categories.find((c) => c.id !== form.id && c.kind === form.kind && normalize(c.name) === normalize(name));
   const error = !name ? 'Dê um nome.' : repeated ? (repeated.active ? 'Já existe uma com esse nome.' : 'Há uma arquivada com esse nome. Desarquive em vez de criar outra.') : undefined;
   return (
     <Sheet title={category ? 'Editar' : form.kind === 'expense' ? 'Nova categoria' : 'Nova fonte'} onClose={onClose}
       onSubmit={() => {
         setTried(true);
-        if (!error && run(() => [{ type: 'set', collection: 'categories', doc: { ...form, name } }], 'Categoria salva', ledger)) onClose();
+        if (!error && run(() => {
+          const { id: _id, ...rest } = form;
+          return category ? [{ type: 'set', collection: 'categories', doc: { ...form, name } }] : ownCategory(ledger, form.kind, name, { ...rest, name }).ops;
+        }, 'Categoria salva', ledger)) onClose();
       }}
       footer={<>
         {category && <ArchiveButton collection="categories" doc={category} seen={ledger} label="Categoria" onDone={onClose} />}
@@ -142,6 +150,12 @@ function CategoryForm({ category, kind, onClose }: { category: Category | null; 
         <>
           <Switch label="Dá para reduzir" checked={form.adjustable} onChange={(adjustable) => set({ adjustable })} />
           <p className="field-hint">Categorias assim entram nas sugestões de ajuste do Planejamento.</p>
+        </>
+      )}
+      {form.kind === 'income' && !status.limited && ![UBER, SHIFT].includes(form.id) && (
+        <>
+          <Switch label="Conta como renda extra" checked={isExtra(form)} onChange={(extra) => set({ extra })} />
+          <p className="field-hint">As outras fontes são receitas previsíveis e diminuem a necessidade de renda extra.</p>
         </>
       )}
       {category && <ArchiveNote collection="categories" doc={category} seen={ledger} />}

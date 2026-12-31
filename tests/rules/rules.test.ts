@@ -144,6 +144,19 @@ it('nada do que o app consegue criar é recusado pelas regras', async () => {
   }
 });
 
+it('documentos do formato anterior continuam aceitos, e os campos novos também', async () => {
+  const save = (name: string, body: RawDoc) => setDoc(doc(gui(), `${HOUSE}/${name}/${body.id}`), body);
+  const { need: _need, ...old } = sample('entries', (d) => d.need === 'other');
+  await assertSucceeds(save('entries', { ...old, id: 'antigo' }));
+  await assertSucceeds(save('entries', { ...old, id: 'antigo', need: 'essential' }));
+  const own = sample('categories', (d) => d.kind === 'income');
+  await assertSucceeds(save('categories', own));
+  await assertSucceeds(save('entries', { ...sample('entries', (d) => d.costs !== undefined), id: 'livre', categoryId: own.id }));
+  const plan = sample('plans');
+  await assertSucceeds(save('plans', { ...plan, split: 'value', uber: 60000, shifts: 30000, shiftValue: null }));
+  await assertSucceeds(deleteDoc(doc(gui(), `${HOUSE}/plans/${plan.id}`)));
+});
+
 it('repetição com muitos reajustes continua válida', async () => {
   const db = gui();
   const s = { ...fullDatabase().series.find((x) => x.mode === 'recurring')!, id: 'longa' };
@@ -170,6 +183,9 @@ describe('dados inválidos são recusados', () => {
       'categoria vazia': { categoryId: null }, 'conta inexistente': { accountId: 'nada' }, 'conta com caminho': { accountId: 'a/b' },
       'cartão inexistente': { ...onCard, cardId: 'nada' }, 'compra no cartão paga sozinha': { ...onCard, settled: true, settledOn: '2026-07-10' },
       'cartão sem fatura': { ...onCard, invoiceMonth: null }, 'cartão sem ser crédito': { cardId: 'nu' },
+      'classificação em uma entrada': { need: 'essential' }, 'custo zero': { costs: 0 }, 'custo em texto': { costs: '10' },
+      'custo em uma despesa': { ...onCard, method: 'pix', cardId: null, invoiceMonth: null, categoryId: 'exp-lazer', costs: 100 },
+      'classificação estranha': { ...onCard, categoryId: 'exp-lazer', need: 'x' },
       'campo desconhecido': { extra: 1 }, 'apagado e recebido': { skipped: true }, 'mês de repetição com id trocado': { seriesId: 's', index: 1 },
     }],
     ['revisions', () => sample('revisions', (d) => d.cardId !== null), {
@@ -183,9 +199,13 @@ describe('dados inválidos são recusados', () => {
       'histórico inválido': { past: [{ until: '2026-07', closingDay: 0, dueDay: 5 }] },
     }],
     ['accounts', () => sample('accounts'), { 'tipo estranho': { type: 'x' }, 'sem nome': { name: '' }, 'ativa em texto': { active: 'sim' } }],
-    ['categories', () => sample('categories'), { 'sem nome': { name: ' ' }, 'tipo estranho': { kind: 'x' }, 'troca de tipo': { kind: 'income' } }],
+    ['categories', () => sample('categories'), { 'sem nome': { name: ' ' }, 'tipo estranho': { kind: 'x' }, 'troca de tipo': { kind: 'income' }, 'renda extra em despesa': { kind: 'expense', extra: true } }],
     ['payments', () => sample('payments'), {
       'cartão inexistente': { cardId: 'nada' }, 'conta inexistente': { accountId: 'nada' }, 'data inexistente': { date: '2026-02-30' }, 'valor zero': { amount: 0 },
+    }],
+    ['plans', () => sample('plans'), {
+      'mês inválido': { id: '2026-13' }, 'meta negativa': { goal: -1 }, 'mais de 100%': { uber: 101 }, 'divisão estranha': { split: 'x' },
+      'dias demais': { uberDays: 32 }, 'plantões quebrados': { shiftCount: 1.5 }, 'plantão de graça': { shiftValue: 0 }, 'campo desconhecido': { extra: 1 },
     }],
     ['goals', () => sample('goals'), { 'alvo zero': { target: 0 }, 'inicial negativo': { initial: -1 }, 'prazo inválido': { deadline: '2026-13' } }],
     ['contributions', () => sample('contributions', (d) => (d.amount as number) > 0), {
@@ -198,7 +218,7 @@ describe('dados inválidos são recusados', () => {
       for (const [label, over] of Object.entries(changes)) {
         await assertFails(save(name, { ...base(), ...over })).catch(() => { throw new Error(`aceitou: ${label}`); });
       }
-      const missing = Object.keys(base()).filter((k) => !['past', 'id'].includes(k));
+      const missing = Object.keys(base()).filter((k) => !['past', 'id', 'need', 'costs', 'extra'].includes(k));
       for (const field of missing) {
         const { [field]: _gone, ...rest } = base();
         await assertFails(save(name, rest as RawDoc)).catch(() => { throw new Error(`aceitou sem ${field}`); });

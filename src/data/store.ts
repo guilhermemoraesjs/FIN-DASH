@@ -23,6 +23,8 @@ export interface Snapshot {
   /** Alterações que dependem de uma decisão. */
   problems: Change[];
   restore: RestoreStatus | null;
+  /** O servidor ainda não aceita os campos novos (classificação, custos e metas de renda extra). */
+  limited: boolean;
 }
 
 export type RestoreOutcome =

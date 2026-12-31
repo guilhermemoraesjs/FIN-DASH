@@ -98,6 +98,47 @@ await finish(async () => {
     assert.equal((await documents('payments')).length, 3);
   });
 
+  await step('os dois criam a mesma fonte e definem metas ao mesmo tempo: nada duplica nem se perde', async () => {
+    const own = async (page, name) => {
+      await go(page, 'entradas');
+      await page.locator('.page-header').getByRole('button', { name: 'Nova entrada' }).click();
+      await dialog(page).getByLabel('Valor em reais').fill('70');
+      await dialog(page).getByLabel('Fonte', { exact: true }).selectOption({ label: 'Outra entrada…' });
+      await dialog(page).getByLabel('Nome da fonte', { exact: true }).fill(name);
+      await dialog(page).getByRole('button', { name: 'Adicionar' }).click();
+      await closed(page);
+    };
+    const goal = async (page, label) => {
+      await go(page, 'planejamento/renda');
+      await page.getByRole('button', { name: 'Definir metas' }).click();
+      await dialog(page).getByLabel(label, { exact: true }).fill('600');
+      await dialog(page).getByRole('button', { name: 'Salvar' }).click();
+      await closed(page);
+    };
+    await Promise.all([gui, tati].map((d) => d.context.setOffline(true)));
+    await Promise.all([own(gui.page, 'Venda da mesa'), own(tati.page, 'venda da mesa')]);
+    await Promise.all([goal(gui.page, 'Meta do Uber'), goal(tati.page, 'Meta de plantões')]);
+    await Promise.all([gui, tati].map((d) => d.context.setOffline(false)));
+    await until(async () => { const [p] = await documents('plans'); return p?.uber === 60000 && p?.shifts === 60000; }, 'as duas metas');
+    await until(async () => (await documents('entries')).filter((e) => e.amount === 7000).length === 2, 'as duas entradas');
+    assert.equal((await documents('categories')).length, 1);
+    assert.equal((await documents('plans')).length, 1);
+    await Promise.all(pages.map((page) => page.getByText('Uber R$ 600,00 e plantões R$ 600,00 somam').waitFor()));
+    for (const page of pages) assert.equal(await page.getByText('precisa de decisão').count(), 0);
+  });
+
+  await step('nome da fonte trocado por um aparece para o outro', async () => {
+    await go(gui.page, 'config');
+    await gui.page.getByRole('radio', { name: 'Entradas' }).check();
+    await gui.page.locator('.row-main', { hasText: /venda da mesa/i }).click();
+    await dialog(gui.page).getByLabel('Nome', { exact: true }).fill('Móveis usados');
+    await dialog(gui.page).getByRole('button', { name: 'Salvar' }).click();
+    await closed(gui.page);
+    await go(tati.page, 'entradas');
+    await tati.page.getByLabel('Fonte', { exact: true }).or(tati.page.getByText('Móveis usados')).first().waitFor();
+    await until(async () => (await tati.page.locator('.row', { hasText: 'Móveis usados' }).count()) === 2, 'nome novo na Tati');
+  });
+
   await step('sem internet: fechar e reabrir mantém os dados e o que falta enviar', async () => {
     await cut(tati.context);
     await addExpense(tati.page, 'Sem sinal', '30');

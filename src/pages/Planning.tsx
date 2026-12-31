@@ -10,12 +10,13 @@ import { Columns } from '../ui/charts';
 import { EntryRow } from '../ui/EntryRow';
 import { CategoryIcon } from '../ui/icons';
 import { cx, Empty, MoneyInput, Money, MonthNav, PageHeader } from '../ui/kit';
+import { ExtraIncome, ExtraSummary } from './ExtraIncome';
 import { Verdict } from './Overview';
 
 export function Planning({ view }: { view: string }) {
   const { month, setMonth, today } = useApp();
   const tabs = [
-    { id: '', label: 'Mês' }, { id: 'futuro', label: 'Próximos meses' }, { id: 'calendario', label: 'Calendário' },
+    { id: '', label: 'Mês' }, { id: 'renda', label: 'Renda extra' }, { id: 'futuro', label: 'Próximos meses' }, { id: 'calendario', label: 'Calendário' },
   ];
   return (
     <>
@@ -25,7 +26,7 @@ export function Planning({ view }: { view: string }) {
           <a key={t.id} href={`#/planejamento${t.id && `/${t.id}`}`} aria-current={view === t.id ? 'page' : undefined}>{t.label}</a>
         ))}
       </nav>
-      {view === 'futuro' ? <Future /> : view === 'calendario' ? <Calendar key={month} /> : <MonthPlan key={month} />}
+      {view === 'renda' ? <ExtraIncome key={month} /> : view === 'futuro' ? <Future /> : view === 'calendario' ? <Calendar key={month} /> : <MonthPlan key={month} />}
     </>
   );
 }
@@ -33,9 +34,12 @@ export function Planning({ view }: { view: string }) {
 function MonthPlan() {
   const { ledger, month } = useApp();
   const s = ledger.summary(month);
+  const { essential, other } = ledger.needs(month);
   const rows = [
     { label: 'Entradas', planned: s.incomePlanned, done: s.incomeReceived, left: s.incomePending },
     { label: 'Despesas', planned: s.expensePlanned, done: s.expensePaid, left: s.expensePending },
+    { label: 'Essenciais', part: true, planned: essential.planned, done: essential.paid, left: essential.pending },
+    { label: 'Outras', part: true, planned: other.planned, done: other.paid, left: other.pending },
   ];
   return (
     <>
@@ -46,7 +50,7 @@ function MonthPlan() {
             <thead><tr><th /><th>Previsto</th><th>Realizado</th><th>Pendente</th></tr></thead>
             <tbody>
               {rows.map((r) => (
-                <tr key={r.label}><th>{r.label}</th><td data-label="Previsto"><Money value={r.planned} /></td><td data-label="Realizado"><Money value={r.done} /></td><td data-label="Pendente"><Money value={r.left} /></td></tr>
+                <tr key={r.label} className={cx(r.part && 'part')}><th>{r.label}</th><td data-label="Previsto"><Money value={r.planned} /></td><td data-label="Realizado"><Money value={r.done} /></td><td data-label="Pendente"><Money value={r.left} /></td></tr>
               ))}
             </tbody>
             <tfoot>
@@ -61,6 +65,7 @@ function MonthPlan() {
         </div>
         <p className="hero-note">Cada mês é independente: sobra ou falta não passa para o seguinte.</p>
       </section>
+      <ExtraSummary />
       <div className="columns">
         <Surplus />
         <Adjustments />

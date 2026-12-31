@@ -1,5 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { CURRENT, hasNews } from '../domain/releases';
+import { BUILD, readSeen, saveSeen } from './build';
 import type { Snapshot, Store } from '../data/store';
+import type { EntryDraft } from '../domain/commands';
 import { monthOf, today as currentDay, type Month } from '../domain/dates';
 import { Ledger } from '../domain/ledger';
 import { invert, toChange, type Change } from '../domain/merge';
@@ -7,7 +10,7 @@ import { invalidField } from '../domain/schema';
 import { COLLECTIONS, type Database, type EntryKind, type Occurrence, type Op, type PersonId } from '../domain/types';
 
 export type EditorRequest =
-  | { mode: 'new'; kind: EntryKind; cardId?: string }
+  | { mode: 'new'; kind: EntryKind; cardId?: string; preset?: Partial<EntryDraft> }
   | { mode: 'edit'; item: Occurrence };
 
 interface Toast {
@@ -40,6 +43,9 @@ interface AppState {
   editor: EditorRequest | null;
   openEditor(request: EditorRequest): void;
   closeEditor(): void;
+  /** Há versão publicada cujas novidades esta pessoa ainda não abriu neste aparelho. */
+  news: boolean;
+  markSeen(): void;
   logout?: () => void;
 }
 
@@ -80,6 +86,12 @@ export function AppProvider(props: {
   const [month, setMonth] = useState<Month>(() => monthOf(currentDay()));
   const [toast, setToast] = useState<Toast | null>(null);
   const [editor, setEditor] = useState<EditorRequest | null>(null);
+  const [seen, setSeen] = useState(() => readSeen(me));
+  const markSeen = useCallback(() => {
+    saveSeen(me, CURRENT.version);
+    setSeen(CURRENT.version);
+  }, [me]);
+  const news = hasNews(BUILD.stage, CURRENT.version, seen);
   const toastId = useRef(0);
 
   const notify = useCallback((text: string, tone: Toast['tone'] = 'ok', undo?: Change) => {
@@ -112,7 +124,7 @@ export function AppProvider(props: {
     if (!snapshot || !ledger) return null;
     const { db: _db, ...status } = snapshot;
     return {
-      ledger, today, month, setMonth, me, store, status, toast, editor, logout,
+      ledger, today, month, setMonth, me, store, status, toast, editor, logout, news, markSeen,
       run(action, message, seen = ledger) {
         try {
           const change = toChange(seen.db, action(), message ?? 'Alteração');
@@ -135,7 +147,7 @@ export function AppProvider(props: {
       openEditor: setEditor,
       closeEditor: () => setEditor(null),
     };
-  }, [snapshot, ledger, today, month, me, toast, editor, logout, store, notify]);
+  }, [snapshot, ledger, today, month, me, toast, editor, logout, news, markSeen, store, notify]);
 
   if (!value) return <>{props.loading}</>;
   return <Context.Provider value={value}>{props.children}</Context.Provider>;

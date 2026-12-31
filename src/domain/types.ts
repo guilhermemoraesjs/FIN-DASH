@@ -10,6 +10,8 @@ export const personName = (id: PersonId): string => (id === 'gui' ? 'Gui' : 'Tat
 
 export type EntryKind = 'income' | 'expense';
 export type Nature = 'fixed' | 'variable' | 'oneoff';
+/** Essencial = o mês não funciona sem ela. Independe da categoria. */
+export type Need = 'essential' | 'other';
 export type PaymentMethod = 'pix' | 'debit' | 'boleto' | 'transfer' | 'cash' | 'credit';
 
 /** O que descreve um lançamento, seja ele avulso ou gerado por uma repetição. */
@@ -24,6 +26,8 @@ export interface EntryFields {
   tag: string;
   /** Só despesas. */
   nature: Nature | null;
+  /** Só despesas. Ausente nas anteriores à classificação: vale a sugestão da categoria. */
+  need?: Need;
   method: PaymentMethod | null;
   accountId: string | null;
   cardId: string | null;
@@ -44,6 +48,8 @@ export interface Entry extends EntryFields {
   seriesId: string | null;
   index: number | null;
   skipped: boolean;
+  /** Só entradas: custos já descontados de `amount`, que é o valor líquido. */
+  costs?: Cents;
   createdAt: string;
 }
 
@@ -114,6 +120,8 @@ export interface Category {
   /** Despesas que dá para reduzir ou adiar. */
   adjustable: boolean;
   active: boolean;
+  /** Só fontes de entrada. Ausente = padrão da fonte (ver `isExtra`). */
+  extra?: boolean;
 }
 
 /** Baixa de fatura. Não é despesa: as compras já são. */
@@ -151,6 +159,24 @@ export interface Contribution {
   person: PersonId;
 }
 
+/** Metas de renda extra de um mês. O que foi ganho fica nas entradas, nunca aqui. */
+export interface MonthPlan {
+  /** O próprio mês: os dois aparelhos escrevem sempre no mesmo registro. */
+  id: Month;
+  /** Meta voluntária; vale quando passa da necessidade. 0 = nenhuma. */
+  goal: Cents;
+  /** Unidade de `uber` e `shifts`: centavos ou pontos percentuais do total a gerar. */
+  split: 'value' | 'percent';
+  /** null = não definida. */
+  uber: number | null;
+  /** null = quantidade planejada × valor do plantão. */
+  shifts: number | null;
+  uberDays: number;
+  shiftCount: number;
+  /** null = o último valor definido em um mês anterior. */
+  shiftValue: Cents | null;
+}
+
 export interface Database {
   entries: Entry[];
   series: Series[];
@@ -160,11 +186,12 @@ export interface Database {
   payments: InvoicePayment[];
   goals: Goal[];
   contributions: Contribution[];
+  plans: MonthPlan[];
 }
 
 export type CollectionName = keyof Database;
 export const COLLECTIONS: readonly CollectionName[] = [
-  'entries', 'series', 'cards', 'accounts', 'categories', 'payments', 'goals', 'contributions',
+  'entries', 'series', 'cards', 'accounts', 'categories', 'payments', 'goals', 'contributions', 'plans',
 ];
 
 export type DocOf<C extends CollectionName> = Database[C][number];
@@ -177,7 +204,7 @@ export type Op =
 
 export const emptyDatabase = (): Database => ({
   entries: [], series: [], cards: [], accounts: [],
-  categories: [], payments: [], goals: [], contributions: [],
+  categories: [], payments: [], goals: [], contributions: [], plans: [],
 });
 
 /** Lançamento pronto para tela e cálculo. */

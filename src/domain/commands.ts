@@ -9,6 +9,8 @@ import type {
 
 /** O que o formulário de lançamento entrega. */
 export interface EntryDraft extends EntryFields {
+  /** Só entradas avulsas: quando informado, `amount` é o valor bruto. */
+  costs?: Cents;
   date: ISODate;
   invoiceMonth: Month | null;
   settled: boolean;
@@ -53,6 +55,9 @@ export function validateDraft(draft: EntryDraft, ledger: Ledger, original?: Orig
   else if (draft.description.length > 100) errors.description = 'Use até 100 caracteres.';
   if (!Number.isSafeInteger(draft.amount) || draft.amount <= 0) errors.amount = 'Informe um valor maior que zero.';
   else if (draft.amount > MAX_AMOUNT) errors.amount = 'Valor alto demais. Confira os números.';
+  if (costsOf(draft) && !errors.amount && costsOf(draft) >= draft.amount) {
+    errors.costs = 'Os custos precisam ser menores que o valor recebido.';
+  }
   if (!isDate(draft.date)) errors.date = 'Informe uma data válida.';
   else if (yearOf(draft.date) > Math.max(yearOf(ledger.today) + MAX_YEARS_AHEAD, original ? yearOf(original.date) : 0)) {
     errors.date = 'Essa data está longe demais. Confira o ano.';
@@ -110,6 +115,9 @@ function assertValid(draft: EntryDraft, ledger: Ledger, original?: Original) {
 /** Só despesa usa cartão, mesmo que o rascunho traga um cartão escolhido antes. */
 const usesCard = (draft: EntryDraft) => draft.kind === 'expense' && draft.method === 'credit';
 
+/** Custo só existe em entrada avulsa; repetição não tem como saber o de cada mês. */
+const costsOf = (draft: EntryDraft): Cents => (draft.kind === 'income' && draft.repeat === 'none' ? draft.costs ?? 0 : 0);
+
 /** Garante coerência entre tipo, forma de pagamento, conta e cartão. */
 function fieldsOf(draft: EntryDraft): EntryFields {
   const isExpense = draft.kind === 'expense';
@@ -117,12 +125,13 @@ function fieldsOf(draft: EntryDraft): EntryFields {
   return {
     kind: draft.kind,
     description: draft.description.trim(),
-    amount: draft.amount,
+    amount: draft.amount - costsOf(draft),
     person: draft.person,
     categoryId: draft.categoryId,
     notes: draft.notes.trim(),
     tag: draft.tag.trim(),
     nature: isExpense ? draft.nature : null,
+    ...(isExpense && draft.need ? { need: draft.need } : {}),
     method: isExpense ? draft.method : null,
     accountId: onCard ? null : draft.accountId,
     cardId: onCard ? draft.cardId : null,
@@ -139,6 +148,16 @@ function statusOf(draft: EntryDraft): Pick<Entry, 'settled' | 'settledOn'> {
   return { settled, settledOn: settled ? draft.settledOn : null };
 }
 
+/** O que muda em um lançamento já existente. */
+function edited(item: Occurrence, draft: EntryDraft, ledger: Ledger): Entry {
+  const { costs: _old, ...entry } = toEntry(item);
+  const costs = costsOf(draft);
+  return {
+    ...entry, ...fieldsOf(draft), ...statusOf(draft), ...(costs ? { costs } : {}),
+    date: draft.date, invoiceMonth: invoiceOf(draft, ledger),
+  };
+}
+
 const setEntry = (doc: Entry): Op => ({ type: 'set', collection: 'entries', doc });
 const setSeries = (doc: Series): Op => ({ type: 'set', collection: 'series', doc });
 const removeEntry = (id: string): Op => ({ type: 'delete', collection: 'entries', id });
@@ -149,7 +168,7 @@ export function createEntry(draft: EntryDraft, ledger: Ledger): Op[] {
   const invoiceMonth = invoiceOf(draft, ledger);
   if (draft.repeat === 'none') {
     return [setEntry({
-      ...fields, ...statusOf(draft), id: newId(), date: draft.date, invoiceMonth,
+      ...fields, ...statusOf(draft), ...(costsOf(draft) ? { costs: costsOf(draft) } : {}), id: newId(), date: draft.date, invoiceMonth,
       seriesId: null, index: null, skipped: false, createdAt: nowISO(),
     })];
   }
@@ -199,18 +218,10 @@ export function updateEntry(item: Occurrence, draft: EntryDraft, scope: Scope, l
 
   if (!series || item.index === null) {
     if (draft.repeat !== 'none') return [removeEntry(item.id), ...createEntry(draft, ledger)];
-    return [setEntry({
-      ...toEntry(item), ...fieldsOf(draft), ...statusOf(draft),
-      date: draft.date, invoiceMonth: invoiceOf(draft, ledger),
-    })];
+    return [setEntry(edited(item, draft, ledger))];
   }
 
-  if (scope === 'one') {
-    return [setEntry({
-      ...toEntry(item), ...fieldsOf(draft), ...statusOf(draft),
-      date: draft.date, invoiceMonth: invoiceOf(draft, ledger),
-    })];
-  }
+  if (scope === 'one') return [setEntry(edited(item, draft, ledger))];
 
   const index = item.index;
   const expected = addMonths(series.startMonth, index * series.intervalMonths);
@@ -337,6 +348,7 @@ export function deleteContribution(contribution: Contribution, goal: Goal, ledge
 /** Rascunho preenchido a partir de um lançamento existente. */
 export const draftFrom = (item: Occurrence): EntryDraft => ({
   ...toEntry(item),
+  amount: item.amount + (item.costs ?? 0),
   repeat: 'none', intervalMonths: 1, endMonth: null,
   installments: 2, firstInstallment: 1, amountMode: 'total',
 });

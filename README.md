@@ -24,6 +24,21 @@ Não coloque os e-mails no repositório: ele é público.
 - **Trocar os dias do cartão** vale a partir da próxima fatura. As antigas guardam as datas que tinham (`past` no cartão).
 - **Cartões, contas, categorias e metas** são arquivados, nunca apagados. O arquivado sai das opções de novos lançamentos e continua nos antigos. As regras do Firestore também impedem a exclusão.
 - **Metas**: guardar dinheiro não é despesa; reduz o excedente livre do mês.
+- **Essencial ou Outras** (`need`) não depende da categoria. Despesa antiga, sem escolha gravada, usa a sugestão da categoria e só muda no banco se alguém a editar.
+- **Renda extra** (`extra.ts`): necessidade = despesas previstas − receitas previsíveis. Vale a maior entre a necessidade e a meta voluntária. Uber, plantões e as fontes marcadas como renda extra não são previsíveis: diminuem o que falta, não a necessidade.
+- **Ganhos** de Uber e plantão são entradas comuns, lidas pelas duas telas, e por isso contam uma vez só. No Uber, `amount` é o valor líquido e `costs` guarda os custos.
+- **Metas do mês** ficam em `plans`, um documento por mês, e não passam para o seguinte. Só o valor padrão do plantão continua até ser trocado.
+- **Fontes de nome livre** são categorias de entrada. O mesmo nome, mesmo com outra grafia, usa a mesma fonte.
+
+## Versões e novidades
+
+O número, o texto e o histórico ficam em `src/domain/releases.json`, dentro do próprio app. Nada disso é gravado no Firestore.
+
+1. Depois que uma versão estiver publicada, a primeira mudança no app abre a próxima: `npm run versao -- nova 1.1 "Título"`. A anterior recebe a data em que foi publicada.
+2. Descreva no arquivo só o que foi feito.
+3. `npm run versao -- verificar origin/main` falha se o app mudou sem versão nova ou se o texto de uma versão publicada foi alterado. O GitHub faz a mesma conferência em cada pull request para a `main`.
+
+Quem define se é produção, prévia ou desenvolvimento é a Vercel, na compilação (`VERCEL_ENV`). Só a produção anuncia novidades. O app aberto consulta `/version.json`, que acompanha cada publicação, para oferecer a atualização. O que cada pessoa já viu fica no aparelho.
 
 ## Dois aparelhos ao mesmo tempo
 
@@ -41,6 +56,10 @@ Não coloque os e-mails no repositório: ele é público.
 ## Backup
 
 Restaurar confere o arquivo inteiro antes de gravar e mostra o que vai mudar. Registros que só existem no app não são apagados. A gravação é feita em lotes; se um falhar, os anteriores são desfeitos. Se a conexão cair de vez, os dois aparelhos mostram que a restauração está incompleta, e quem começou pode terminar ou desfazer.
+
+## Publicar regras novas
+
+Regras primeiro, site depois. As regras atuais aceitam tudo o que a versão anterior grava. Enquanto elas não forem publicadas, o app funciona sem o que depende delas (classificação gravada, custos, plantões e metas de renda extra) e avisa em Planejamento › Renda extra. Depois de publicar, recarregue o app.
 
 ## Código
 
@@ -62,6 +81,7 @@ npm install
 npm run dev:local    # dados só no navegador, sem login
 npm test             # cálculos e validações
 npm run test:e2e     # fluxos pela interface (requer Playwright)
+npm run test:versions # novidades em produção e na prévia
 npm run test:rules   # regras de segurança (requer firebase-tools e Java)
 npm run test:sync    # Gui e Tati ao mesmo tempo, contra os emuladores
 npm run test:restore # backup e restauração com falhas, contra os emuladores

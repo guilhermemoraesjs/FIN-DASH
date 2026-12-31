@@ -2,8 +2,9 @@ import { invoiceDates, openInvoiceMonth } from './cards';
 import { addMonths, dateIn, monthOf, monthsBetween, type ISODate, type Month } from './dates';
 import { sumBy, type Cents } from './money';
 import { DEFAULT_CATEGORIES } from './seed';
+import { normalize } from './text';
 import type {
-  Account, Card, Category, Database, Entry, Goal, InvoicePayment, Occurrence, PersonId, Revision, Series,
+  Account, Card, Category, Database, Entry, EntryKind, Goal, InvoicePayment, Need, Occurrence, PersonId, Revision, Series,
 } from './types';
 
 export const occurrenceId = (seriesId: string, index: number) => `${seriesId}__${index}`;
@@ -28,6 +29,12 @@ export interface Invoice {
   closing: ISODate;
   due: ISODate;
   status: InvoiceStatus;
+}
+
+export interface NeedTotal {
+  planned: Cents;
+  paid: Cents;
+  pending: Cents;
 }
 
 export interface MonthSummary {
@@ -262,6 +269,42 @@ export class Ledger {
     };
   }
 
+  /** Escolha da pessoa ou, em despesa anterior à classificação, sugestão da categoria. */
+  needOf(item: Pick<Entry, 'need' | 'categoryId'>): Need {
+    return item.need ?? suggestedNeed(this.category(item.categoryId));
+  }
+
+  /** Essenciais e outras. A soma das duas é sempre igual à das despesas em `summary`. */
+  needs(month: Month): Record<Need, NeedTotal> {
+    const totals = { essential: { planned: 0, paid: 0, pending: 0 }, other: { planned: 0, paid: 0, pending: 0 } };
+    for (const bill of this.bills(month)) {
+      const items = bill.type === 'invoice' ? bill.invoice.items : [bill.occurrence];
+      const essential = sumBy(items, (o) => (this.needOf(o) === 'essential' ? o.amount : 0));
+      // Fatura paga em parte: o pagamento é repartido na proporção das compras.
+      const paid = bill.amount - bill.pending;
+      const paidEssential = Math.round(paid * (essential / bill.amount));
+      const add = (need: Need, planned: Cents, done: Cents) => {
+        totals[need].planned += planned;
+        totals[need].paid += done;
+        totals[need].pending += planned - done;
+      };
+      add('essential', essential, paidEssential);
+      add('other', bill.amount - essential, paid - paidEssential);
+    }
+    return totals;
+  }
+
+  /** Nomes já usados, do mais recente ao mais antigo, com o último lançamento de cada um. */
+  names(kind: EntryKind): (Pick<Entry, 'description' | 'categoryId' | 'need' | 'nature'>)[] {
+    const latest = new Map<string, Pick<Entry, 'description' | 'categoryId' | 'need' | 'nature'>>();
+    const all = [
+      ...this.db.entries.filter((e) => !e.skipped),
+      ...this.db.series.map((s) => ({ ...s.revisions[s.revisions.length - 1], createdAt: s.createdAt })),
+    ].filter((e) => e.kind === kind).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    for (const e of all) if (!latest.has(normalize(e.description))) latest.set(normalize(e.description), e);
+    return [...latest.values()];
+  }
+
   /** Primeiro mês com algum registro. */
   firstMonth(): Month {
     const months = [
@@ -379,6 +422,9 @@ export class Ledger {
     return totals;
   }
 }
+
+export const suggestedNeed = (category: Category | undefined): Need =>
+  category && !category.adjustable ? 'essential' : 'other';
 
 export const entryMonth = (entry: Pick<Entry, 'cardId' | 'invoiceMonth' | 'date'>): Month =>
   entry.cardId && entry.invoiceMonth ? entry.invoiceMonth : monthOf(entry.date);

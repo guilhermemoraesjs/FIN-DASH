@@ -51,7 +51,7 @@ service cloud.firestore {
     // As categorias iniciais vêm com o app (src/domain/seed.ts) e só viram documento se forem alteradas.
     function builtIn(kind) {
       return kind == 'income'
-        ? ['inc-salario-gui', 'inc-salario-tati', 'inc-extra', 'inc-uber', 'inc-outras']
+        ? ['inc-salario-gui', 'inc-salario-tati', 'inc-extra', 'inc-uber', 'inc-plantao', 'inc-outras']
         : ['exp-moradia', 'exp-contas', 'exp-mercado', 'exp-alimentacao', 'exp-transporte', 'exp-saude',
           'exp-educacao', 'exp-financiamento', 'exp-impostos', 'exp-assinaturas', 'exp-lazer',
           'exp-vestuario', 'exp-viagem', 'exp-presentes', 'exp-outros'];
@@ -73,6 +73,7 @@ service cloud.firestore {
         && ((d.kind == 'income' && d.nature == null && d.method == null)
           || (d.kind == 'expense' && d.nature in ['fixed', 'variable', 'oneoff']
             && d.method in ['pix', 'debit', 'boleto', 'transfer', 'cash', 'credit']))
+        && (!('need' in d) || (d.kind == 'expense' && d.need in ['essential', 'other']))
         && category(d.categoryId, d.kind)
         // Compra no cartão exige cartão existente e fatura; o resto não pode ter nenhum dos dois.
         && (d.method == 'credit'
@@ -80,11 +81,12 @@ service cloud.firestore {
           : d.cardId == null && d.invoiceMonth == null && account(d.accountId));
     }
     function validEntry(d, id) {
-      return d.keys().hasOnly(['id', 'kind', 'description', 'amount', 'person', 'categoryId', 'notes', 'tag', 'nature', 'method',
-          'accountId', 'cardId', 'date', 'invoiceMonth', 'settled', 'settledOn', 'seriesId', 'index', 'skipped', 'createdAt'])
+      return d.keys().hasOnly(['id', 'kind', 'description', 'amount', 'person', 'categoryId', 'notes', 'tag', 'nature', 'need', 'method',
+          'accountId', 'cardId', 'date', 'invoiceMonth', 'settled', 'settledOn', 'seriesId', 'index', 'skipped', 'costs', 'createdAt'])
         && validFields(d)
         && date(d.date)
         && d.settled is bool && d.skipped is bool
+        && (!('costs' in d) || (d.kind == 'income' && money(d.costs)))
         && (d.settled ? date(d.settledOn) && d.cardId == null && !d.skipped : d.settledOn == null)
         && ((d.seriesId == null && d.index == null)
           || (isId(d.seriesId) && whole(d.index, 0, 10000) && id == d.seriesId + '__' + string(d.index)))
@@ -103,7 +105,7 @@ service cloud.firestore {
     }
     function validRevision(d, id) {
       return d.keys().hasOnly(['id', 'seriesId', 'from', 'day', 'remainder', 'kind', 'description', 'amount', 'person', 'categoryId',
-          'notes', 'tag', 'nature', 'method', 'accountId', 'cardId', 'invoiceMonth'])
+          'notes', 'tag', 'nature', 'need', 'method', 'accountId', 'cardId', 'invoiceMonth'])
         && isId(d.seriesId)
         && whole(d.from, 0, 10000)
         && id == d.seriesId + '__' + string(d.from)
@@ -136,10 +138,11 @@ service cloud.firestore {
         && person(d.person) && d.active is bool;
     }
     function validCategory(d, id) {
-      return d.keys().hasOnly(['id', 'kind', 'name', 'icon', 'adjustable', 'active'])
+      return d.keys().hasOnly(['id', 'kind', 'name', 'icon', 'adjustable', 'active', 'extra'])
         && d.kind in ['income', 'expense']
         && filled(d.name, 60) && text(d.icon, 0, 40)
         && d.adjustable is bool && d.active is bool
+        && (!('extra' in d) || (d.kind == 'income' && d.extra is bool))
         && !(id in builtIn(d.kind == 'income' ? 'expense' : 'income'));
     }
     function validPayment(d) {
@@ -161,6 +164,19 @@ service cloud.firestore {
         && (d.month == null || (month(d.month) && d.amount > 0))
         && date(d.date) && person(d.person)
         && found('goals', d.goalId);
+    }
+    // Um plano por mês, com o mês como id. Metas em reais ou em porcentagem.
+    function share(v, split) {
+      return v == null || whole(v, 0, split == 'percent' ? 100 : 10000000000);
+    }
+    function validPlan(d) {
+      return d.keys().hasOnly(['id', 'goal', 'split', 'uber', 'shifts', 'uberDays', 'shiftCount', 'shiftValue'])
+        && month(d.id)
+        && whole(d.goal, 0, 10000000000)
+        && d.split in ['value', 'percent']
+        && share(d.uber, d.split) && share(d.shifts, d.split)
+        && whole(d.uberDays, 0, 31) && whole(d.shiftCount, 0, 100)
+        && (d.shiftValue == null || money(d.shiftValue));
     }
     function validMarker(d) {
       return d.keys().hasOnly(['id', 'by', 'startedAt']) && person(d.by) && text(d.startedAt, 1, 40);
@@ -223,6 +239,10 @@ service cloud.firestore {
       match /contributions/{id} {
         allow read, delete: if isMember();
         allow create, update: if mayWrite(id) && validContribution(request.resource.data);
+      }
+      match /plans/{id} {
+        allow read, delete: if isMember();
+        allow create, update: if mayWrite(id) && validPlan(request.resource.data);
       }
       // Aviso de restauração em andamento.
       match /control/restore {

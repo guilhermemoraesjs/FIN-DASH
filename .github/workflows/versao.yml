@@ -1,0 +1,23 @@
+name: Testes e versão
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  conferir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Versão e histórico
+        run: npm run versao -- verificar "origin/${{ github.base_ref }}"
+      - run: npm run build
+      - run: npm test

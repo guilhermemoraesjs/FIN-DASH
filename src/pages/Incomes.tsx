@@ -23,7 +23,12 @@ export function Totals(props: { items: { label: string; value: number }[] }) {
 export function Incomes() {
   const { ledger, month, setMonth, today, openEditor } = useApp();
   const [person, setPerson] = useState<PersonId | 'all'>('all');
-  const items = ledger.incomes(month).filter((o) => person === 'all' || o.person === person);
+  const [source, setSource] = useState('all');
+  const all = ledger.incomes(month);
+  const sources = ledger.categories.filter((c) => all.some((o) => o.categoryId === c.id));
+  // A fonte escolhida pode não existir no mês seguinte.
+  const chosen = sources.some((c) => c.id === source) ? source : 'all';
+  const items = all.filter((o) => (person === 'all' || o.person === person) && (chosen === 'all' || o.categoryId === chosen));
   const groups = [
     { title: 'A receber', items: items.filter((o) => !o.settled) },
     { title: 'Recebido', items: items.filter((o) => o.settled) },
@@ -42,7 +47,14 @@ export function Incomes() {
         { label: 'Recebido', value: received },
         { label: 'A receber', value: total - received },
       ]} />
-      <div className="filters"><Segmented<PersonId | 'all'> label="Responsável" value={person} options={PERSON_FILTER} onChange={setPerson} /></div>
+      <div className="filters"><Segmented<PersonId | 'all'> label="Responsável" value={person} options={PERSON_FILTER} onChange={setPerson} />
+        {sources.length > 1 && (
+          <select aria-label="Fonte" value={chosen} onChange={(e) => setSource(e.target.value)}>
+            <option value="all">Todas as fontes</option>
+            {sources.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        )}
+      </div>
       {items.length === 0 ? (
         <section className="panel">
           <Empty title={`Nenhuma entrada em ${monthName(month)}`} action={<button className="btn primary" onClick={add}>Nova entrada</button>}>

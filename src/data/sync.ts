@@ -45,6 +45,7 @@ export class SyncStore implements Store {
   /** Gravado por nós, mas ainda não refletido no retrato do servidor. */
   private echoes = new Map<string, Write & { previous: Doc | null; until: number }>();
   private live = false;
+  private limited = false;
   private closed = false;
   private restoring = false;
   private sending: Promise<void> | null = null;
@@ -91,6 +92,10 @@ export class SyncStore implements Store {
           void this.flush();
         }
         this.live = live;
+        this.publish();
+      },
+      onLimited: () => {
+        this.limited = true;
         this.publish();
       },
       onRevoked: () => {
@@ -150,7 +155,7 @@ export class SyncStore implements Store {
     const online = this.live && (this.options.online?.() ?? true);
     const sync: SyncState = !online ? 'offline' : waiting ? 'saving' : 'synced';
     this.onChange({
-      db, sync, pending: this.queue.length, problems: this.queue.filter((c) => c.problem), restore: this.restoreStatus(),
+      db, sync, pending: this.queue.length, problems: this.queue.filter((c) => c.problem), restore: this.restoreStatus(), limited: this.limited,
     });
   }
 

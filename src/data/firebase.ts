@@ -9,7 +9,7 @@ import {
   query, runTransaction,
 } from 'firebase/firestore';
 import type { Database, Doc, PersonId } from '../domain/types';
-import { fromRaw, joinSeries, RAW_COLLECTIONS, revisionId, toRaw, type RawCollection, type RawDoc } from './docs';
+import { fromRaw, joinSeries, LATER_COLLECTIONS, RAW_COLLECTIONS, revisionId, toRaw, type RawCollection, type RawDoc } from './docs';
 import type { Remote, RemoteEvents, RestoreMarker } from './remote';
 
 /** Emuladores locais; a condição some do código publicado. */
@@ -131,7 +131,12 @@ export function createFirestoreRemote(email: string): Remote {
           // Sem conexão, o Firestore entrega um retrato vazio ou velho; só vale o que veio do servidor.
           if (!snapshot.metadata.fromCache) raw[name] = snapshot.docs.map((d) => d.data() as RawDoc);
           received(name, snapshot.metadata.fromCache);
-        }, failed)),
+        }, (error) => {
+          if (!LATER_COLLECTIONS.includes(name) || codeOf(error) !== 'permission-denied') return failed(error);
+          raw[name] = [];
+          events.onLimited?.();
+          received(name, false);
+        })),
         onSnapshot(at('control', 'restore'), { includeMetadataChanges: true }, (snapshot) => {
           if (!snapshot.metadata.fromCache) marker = (snapshot.data() as RestoreMarker | undefined) ?? null;
           received('control', snapshot.metadata.fromCache);
@@ -177,8 +182,13 @@ export function createFirestoreRemote(email: string): Remote {
 
     async readAll() {
       // Com `limit`, a consulta é diferente da que está aberta e não reaproveita o resultado dela.
-      const docs = await Promise.all(RAW_COLLECTIONS.map(async (name) =>
-        [name, (await getDocsFromServer(query(col(name), limit(10000)))).docs.map((d) => d.data() as RawDoc)] as const));
+      const docs = await Promise.all(RAW_COLLECTIONS.map(async (name) => {
+        const found = getDocsFromServer(query(col(name), limit(10000))).then((s) => s.docs.map((d) => d.data() as RawDoc));
+        return [name, await found.catch((error) => {
+          if (LATER_COLLECTIONS.includes(name) && codeOf(error) === 'permission-denied') return [];
+          throw error;
+        })] as const;
+      }));
       return fromRaw(Object.fromEntries(docs) as Record<RawCollection, RawDoc[]>);
     },
 

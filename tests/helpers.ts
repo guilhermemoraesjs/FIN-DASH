@@ -48,8 +48,10 @@ export function fullDatabase(): Database {
   const sim = new Sim('2026-07-10', {
     cards: [changeCycle(card, 20, 27, '2026-07-10')],
     accounts: [{ id: 'c', name: 'Conta "Ção"\n😀', institution: '', type: 'cash', person: 'tati', active: true }],
-    categories: [{ id: 'k', kind: 'expense', name: 'Pets', icon: 'dots', adjustable: true, active: true }],
+    categories: [{ id: 'k', kind: 'expense', name: 'Pets', icon: 'dots', adjustable: true, active: true },
+      { id: 'f', kind: 'income', name: 'Freelance', icon: 'coins', adjustable: false, active: true, extra: true }],
     goals: [goal],
+    plans: [{ id: '2026-07', goal: 90000, split: 'percent', uber: 60, shifts: null, uberDays: 10, shiftCount: 2, shiftValue: 35000 }],
   });
   const credit = { method: 'credit', cardId: 'nu' } as const;
   sim.run((l) => createEntry(income({ settled: true, settledOn: '2026-07-10', accountId: 'c' }), l));
@@ -62,6 +64,8 @@ export function fullDatabase(): Database {
   sim.run((l) => payInvoice(l.invoice('nu', '2026-07')!, 1000, '2026-07-10', 'c', l.today));
   sim.run((l) => contribute(goal, { amount: 500, date: '2026-07-10', month: '2026-07', person: 'gui' }, l));
   sim.run((l) => contribute(goal, { amount: -200, date: '2026-07-10', month: null, person: 'tati' }, l));
+  sim.run((l) => createEntry(income({ categoryId: 'inc-uber', description: 'Uber', amount: 20000, costs: 4500 }), l));
+  sim.run((l) => createEntry(expense({ need: 'other', description: 'Cinema' }), l));
   // Arquivado depois de usado: o histórico continua válido.
   return { ...sim.db, accounts: sim.db.accounts.map((a) => ({ ...a, active: false })) };
 }

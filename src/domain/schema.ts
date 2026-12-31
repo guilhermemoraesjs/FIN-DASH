@@ -30,11 +30,14 @@ const fields: Record<string, Check> = {
   notes: text(500),
   tag: text(40),
   nature: (v, d) => (d.kind === 'income' ? v === null : oneOf('fixed', 'variable', 'oneoff')(v, d)),
+  need: (v, d) => v === undefined || (d.kind === 'expense' && oneOf('essential', 'other')(v, d)),
   method: (v, d) => (d.kind === 'income' ? v === null : oneOf('pix', 'debit', 'boleto', 'transfer', 'cash', 'credit')(v, d)),
   accountId: (v, d) => v === null || (d.cardId === null && isId(v)),
   cardId: (v, d) => (d.method === 'credit' ? isId(v) : v === null),
   invoiceMonth: (v, d) => (d.cardId === null ? v === null : isMonth(v)),
 };
+
+const share: Check = (v, d) => int(0, d.split === 'percent' ? 100 : MAX_AMOUNT)(v, d);
 
 const revision: Record<string, Check> = { ...fields, from: index, day, remainder: index };
 const cycle: Record<string, Check> = { until: isMonth, closingDay: day, dueDay: day };
@@ -52,6 +55,7 @@ const SHAPES: Record<CollectionName, Record<string, Check>> = {
     seriesId: orNull(isId),
     index: (v, d) => (d.seriesId === null ? v === null : index(v, d) && d.id === `${d.seriesId}__${v}`),
     skipped: bool,
+    costs: (v, d) => v === undefined || (d.kind === 'income' && money(v, d)),
     createdAt: text(40),
   },
   series: {
@@ -76,7 +80,10 @@ const SHAPES: Record<CollectionName, Record<string, Check>> = {
   accounts: {
     id: isId, name: text(60, 1), institution: text(60), type: oneOf('checking', 'savings', 'cash', 'wallet'), person, active: bool,
   },
-  categories: { id: isId, kind, name: text(60, 1), icon: text(40), adjustable: bool, active: bool },
+  categories: {
+    id: isId, kind, name: text(60, 1), icon: text(40), adjustable: bool, active: bool,
+    extra: (v, d) => v === undefined || (d.kind === 'income' && bool(v, d)),
+  },
   payments: { id: isId, cardId: isId, invoiceMonth: isMonth, amount: money, date: isDate, accountId: orNull(isId) },
   goals: {
     id: isId, name: text(60, 1), type: oneOf('reserve', 'travel', 'purchase', 'investment', 'other'),
@@ -85,6 +92,10 @@ const SHAPES: Record<CollectionName, Record<string, Check>> = {
   contributions: {
     id: isId, goalId: isId, month: (v, d) => v === null || (isMonth(v) && (d.amount as number) > 0),
     amount: (v, d) => v !== 0 && int(-MAX_AMOUNT, MAX_AMOUNT)(v, d), date: isDate, person,
+  },
+  plans: {
+    id: isMonth, goal: int(0, MAX_AMOUNT), split: oneOf('value', 'percent'), uber: orNull(share), shifts: orNull(share),
+    uberDays: int(0, 31), shiftCount: int(0, 100), shiftValue: orNull(money),
   },
 };
 
@@ -101,7 +112,7 @@ export const invalidField = (collection: CollectionName, doc: unknown): string |
 
 const LABEL: Record<CollectionName, string> = {
   entries: 'Lançamento', series: 'Repetição', cards: 'Cartão', accounts: 'Conta', categories: 'Categoria',
-  payments: 'Pagamento de fatura', goals: 'Meta', contributions: 'Movimento de meta',
+  payments: 'Pagamento de fatura', goals: 'Meta', contributions: 'Movimento de meta', plans: 'Plano do mês',
 };
 const nameOf = (doc: Record<string, unknown> | null) => {
   const revisions = doc?.revisions as { description?: unknown }[] | undefined;

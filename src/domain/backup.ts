@@ -1,11 +1,12 @@
 import { fullDate } from './dates';
-import { METHOD_LABEL, NATURE_LABEL } from './labels';
+import { METHOD_LABEL, NATURE_LABEL, NEED_LABEL } from './labels';
 import type { Ledger } from './ledger';
 import type { Month } from './dates';
 import { findProblems } from './schema';
 import { COLLECTIONS, personName, type Database } from './types';
 
-export const SCHEMA_VERSION = 1;
+/** 2: planos de renda extra, classificação das despesas e custos das entradas. */
+export const SCHEMA_VERSION = 2;
 
 export const exportBackup = (db: Database): string =>
   JSON.stringify({ app: 'fin-dash', version: SCHEMA_VERSION, exportedAt: new Date().toISOString(), data: db }, null, 2);
@@ -25,6 +26,8 @@ export function parseBackup(text: string): Database {
   if (typeof version !== 'number' || version > SCHEMA_VERSION) {
     throw new Error('Este backup veio de uma versão mais nova do app. Atualize a página e tente de novo.');
   }
+  // Arquivos da versão 1 não tinham planos; o resto não mudou.
+  if (version === 1 && !('plans' in data)) data.plans = [];
   if (!COLLECTIONS.every((name) => Array.isArray(data[name])) || Object.keys(data).length !== COLLECTIONS.length) {
     throw new Error('O backup está incompleto ou foi alterado. Nada foi restaurado.');
   }
@@ -43,20 +46,25 @@ function cell(value: string): string {
   return `"${safe.replace(/"/g, '""')}"`;
 }
 
+const decimal = (cents: number) => (cents / 100).toFixed(2).replace('.', ',');
+
 export function exportCsv(ledger: Ledger, months: Month[]): string {
   const header = [
     'Mês', 'Data', 'Tipo', 'Descrição', 'Valor', 'Categoria', 'Responsável', 'Classificação',
     'Pagamento', 'Conta ou cartão', 'Parcela', 'Situação', 'Etiqueta', 'Observações',
+    'Essencial ou outras', 'Valor bruto', 'Custos',
   ];
   const rows = months.flatMap((month) => ledger.occurrences(month).map((o) => [
     cell(month), cell(fullDate(o.date)), cell(o.kind === 'income' ? 'Entrada' : 'Saída'), cell(o.description),
-    cell((o.amount / 100).toFixed(2).replace('.', ',')),
+    cell(decimal(o.amount)),
     cell(ledger.category(o.categoryId)?.name ?? ''), cell(personName(o.person)),
     cell(o.nature ? NATURE_LABEL[o.nature] : ''), cell(o.method ? METHOD_LABEL[o.method] : ''),
     cell(ledger.card(o.cardId)?.name ?? ledger.account(o.accountId)?.name ?? ''),
     cell(o.installment ? `${o.installment.number} de ${o.installment.total}` : ''),
     cell(o.settled ? (o.kind === 'income' ? 'Recebido' : 'Pago') : (o.kind === 'income' ? 'Previsto' : 'Pendente')),
     cell(o.tag), cell(o.notes),
+    cell(o.kind === 'expense' ? NEED_LABEL[ledger.needOf(o)] : ''),
+    cell(o.costs ? decimal(o.amount + o.costs) : ''), cell(o.costs ? decimal(o.costs) : ''),
   ].join(';')));
   return `\ufeff${[header.map(cell).join(';'), ...rows].join('\r\n')}`;
 }

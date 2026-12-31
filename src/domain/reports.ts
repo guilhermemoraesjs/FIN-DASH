@@ -1,12 +1,14 @@
 import { addMonths, monthRange, type Month } from './dates';
-import type { Ledger, MonthSummary } from './ledger';
+import type { Ledger, MonthSummary, NeedTotal } from './ledger';
 import type { Cents } from './money';
-import type { Category, Occurrence, PersonId } from './types';
+import { normalize } from './text';
+import type { Category, Need, Occurrence, PersonId } from './types';
 
 export interface MonthRow extends MonthSummary {
   fixed: Cents;
   variable: Cents;
   card: Cents;
+  needs: Record<Need, NeedTotal>;
   people: Record<PersonId, { income: Cents; expense: Cents }>;
 }
 
@@ -21,6 +23,11 @@ export interface Report {
   income: Cents;
   expense: Cents;
   categories: CategoryTotal[];
+  /** Entradas por fonte, inclusive as de nome livre. */
+  sources: CategoryTotal[];
+  /** Despesas somadas pelo nome, sem diferenciar acentos e maiúsculas. */
+  names: { id: string; name: string; amount: Cents }[];
+  needs: Record<Need, NeedTotal>;
   tags: { tag: string; amount: Cents }[];
   cards: { id: string; name: string; color: string; amount: Cents }[];
   people: Record<PersonId, { income: Cents; expense: Cents; categories: CategoryTotal[] }>;
@@ -48,7 +55,7 @@ export function monthRow(ledger: Ledger, month: Month): MonthRow {
     else variable += o.amount;
     if (o.cardId) card += o.amount;
   }
-  return { ...ledger.summary(month), fixed, variable, card, people: ledger.personTotals(month) };
+  return { ...ledger.summary(month), fixed, variable, card, needs: ledger.needs(month), people: ledger.personTotals(month) };
 }
 
 /** `count` meses terminando em `end`. */
@@ -58,6 +65,16 @@ export function buildReport(ledger: Ledger, end: Month, count: number): Report {
   const expenses = months.flatMap((m) => ledger.expenses(m));
   const tags = new Map<string, Cents>();
   for (const o of expenses) if (o.tag) tags.set(o.tag, (tags.get(o.tag) ?? 0) + o.amount);
+  const names = new Map<string, { id: string; name: string; amount: Cents }>();
+  for (const o of expenses) {
+    const id = normalize(o.description);
+    names.set(id, { id, name: o.description, amount: (names.get(id)?.amount ?? 0) + o.amount });
+  }
+  const need = (id: Need): NeedTotal => ({
+    planned: rows.reduce((t, r) => t + r.needs[id].planned, 0),
+    paid: rows.reduce((t, r) => t + r.needs[id].paid, 0),
+    pending: rows.reduce((t, r) => t + r.needs[id].pending, 0),
+  });
   const person = (id: PersonId) => ({
     income: rows.reduce((t, r) => t + r.people[id].income, 0),
     expense: rows.reduce((t, r) => t + r.people[id].expense, 0),
@@ -68,6 +85,9 @@ export function buildReport(ledger: Ledger, end: Month, count: number): Report {
     income: rows.reduce((t, r) => t + r.incomePlanned, 0),
     expense: rows.reduce((t, r) => t + r.expensePlanned, 0),
     categories: totalsByCategory(expenses, ledger),
+    sources: totalsByCategory(months.flatMap((m) => ledger.incomes(m)), ledger),
+    names: [...names.values()].sort((a, b) => b.amount - a.amount),
+    needs: { essential: need('essential'), other: need('other') },
     tags: [...tags].map(([tag, amount]) => ({ tag, amount })).sort((a, b) => b.amount - a.amount),
     cards: ledger.db.cards
       .map((c) => ({

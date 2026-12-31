@@ -1,8 +1,9 @@
 import { CloudOff, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
+import { usePublishedVersion } from '../app/build';
 import { useApp } from '../app/state';
 import { fullDate, isDate, isMonth, monthLabel, monthName } from '../domain/dates';
-import { ACCOUNT_LABEL, GOAL_LABEL, METHOD_LABEL, NATURE_LABEL } from '../domain/labels';
+import { ACCOUNT_LABEL, GOAL_LABEL, METHOD_LABEL, NATURE_LABEL, NEED_LABEL } from '../domain/labels';
 import type { Ledger } from '../domain/ledger';
 import type { Change, Difference } from '../domain/merge';
 import { formatMoney } from '../domain/money';
@@ -15,6 +16,7 @@ export function Notices() {
   const { status, store, notify } = useApp();
   const [open, setOpen] = useState(false);
   const { sync, pending, problems, restore } = status;
+  const published = usePublishedVersion();
   const finish = (mode: 'apply' | 'undo') => store.finishRestore(mode).then(
     (outcome) => {
       if (outcome.result === 'undone' && mode === 'undo') notify('Restauração desfeita. Os dados voltaram ao que eram.');
@@ -28,6 +30,12 @@ export function Notices() {
           ? 'Sem conexão. O que você registrar será enviado depois.'
           : 'Sem conexão. Não feche esta aba antes de tudo ser enviado.'}
           {pending > 0 && ` ${pending === 1 ? '1 alteração esperando.' : `${pending} alterações esperando.`}`}</p>
+      )}
+      {published && (
+        <div className="banner" role="status">
+          <span>A versão {published} do FIN-DASH está disponível.</span>
+          <button className="btn" onClick={() => location.reload()}>Atualizar</button>
+        </div>
       )}
       {restore?.step === 'running' && (
         <p className="banner" role="status">{restore.mode === 'undo' ? 'Desfazendo a restauração' : 'Restaurando backup'}. Não feche o app.</p>
@@ -111,6 +119,8 @@ const FIELD: Record<string, string> = {
   description: 'Nome', name: 'Nome', amount: 'Valor', person: 'Responsável', categoryId: 'Categoria', notes: 'Observações',
   tag: 'Etiqueta', nature: 'Tipo', method: 'Pagamento', date: 'Data', settled: 'Situação', skipped: 'Situação', revisions: 'Repetição',
   limit: 'Limite', closingDay: 'Datas', institution: 'Instituição', active: 'Situação', color: 'Cor', type: 'Tipo', target: 'Valor desejado',
+  need: 'Classificação', extra: 'Renda extra', costs: 'Custos', goal: 'Meta voluntária', split: 'Divisão', uber: 'Meta do Uber',
+  shifts: 'Meta de plantões', uberDays: 'Dias de Uber', shiftCount: 'Plantões planejados', shiftValue: 'Valor do plantão',
   initial: 'Já guardado', deadline: 'Prazo', archived: 'Situação', icon: 'Ícone', adjustable: 'Dá para reduzir', month: 'Mês',
 };
 
@@ -120,6 +130,7 @@ const nameOf = (doc: Doc | null, ledger: Ledger): string => {
   if ('name' in doc) return doc.name;
   if ('revisions' in doc) return doc.revisions.at(-1)!.description;
   if ('invoiceMonth' in doc) return `Pagamento de ${ledger.card(doc.cardId)?.name ?? 'fatura'}`;
+  if ('uberDays' in doc) return `Renda extra de ${monthLabel(doc.id).toLowerCase()}`;
   return ledger.db.goals.find((g) => g.id === doc.goalId)?.name ?? '';
 };
 
@@ -134,6 +145,14 @@ function show(field: string, doc: Doc, ledger: Ledger): string {
   if (field === 'settled') {
     const e = doc as Entry;
     return e.settled ? `${e.kind === 'income' ? 'Recebido' : 'Pago'} em ${fullDate(e.settledOn!)}` : 'Pendente';
+  }
+  if (field === 'amount' && 'costs' in doc && doc.costs) return `${formatMoney(doc.amount)}, já sem ${formatMoney(doc.costs)} de custos`;
+  if (field === 'need') return value ? NEED_LABEL[value as 'other'] : 'Sugestão da categoria';
+  if ('uberDays' in doc) {
+    if (field === 'uberDays' || field === 'shiftCount') return String(value);
+    if (field === 'split') return `Em ${value === 'percent' ? 'porcentagem' : 'reais'}: Uber ${show('uber', doc, ledger)}, plantões ${show('shifts', doc, ledger)}`;
+    if (value === null) return 'Não definido';
+    if (doc.split === 'percent' && (field === 'uber' || field === 'shifts')) return `${value}%`;
   }
   if (field === 'skipped') return value ? 'Apagado' : 'Mantido';
   if (field === 'revisions') {

@@ -4,7 +4,8 @@ import { useApp } from '../app/state';
 import { monthLabel, monthName } from '../domain/dates';
 import { NATURE_LABEL } from '../domain/labels';
 import { sumBy } from '../domain/money';
-import type { Nature, Occurrence, PersonId } from '../domain/types';
+import { normalize } from '../domain/text';
+import type { Nature, Need, Occurrence, PersonId } from '../domain/types';
 import { BillRow } from '../ui/BillRow';
 import { EntryRow } from '../ui/EntryRow';
 import { CategoryIcon } from '../ui/icons';
@@ -13,8 +14,6 @@ import { PERSON_FILTER, Totals } from './Incomes';
 
 type Status = 'all' | 'pending' | 'paid';
 type Kind = Nature | 'recurring' | 'installments' | 'all';
-
-const normalize = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 export function Expenses({ view }: { view: string }) {
   const { month, setMonth, today, openEditor } = useApp();
@@ -40,16 +39,18 @@ function MonthExpenses() {
   const [status, setStatus] = useState<Status>('all');
   const [kind, setKind] = useState<Kind>('all');
   const [category, setCategory] = useState('all');
+  const [need, setNeed] = useState<Need | 'all'>('all');
   const [query, setQuery] = useState('');
 
   const s = ledger.summary(month);
   const all = ledger.expenses(month);
-  const filtering = person !== 'all' || status !== 'all' || kind !== 'all' || category !== 'all' || query.trim() !== '';
+  const filtering = person !== 'all' || status !== 'all' || kind !== 'all' || category !== 'all' || need !== 'all' || query.trim() !== '';
   const text = normalize(query.trim());
   const matches = (o: Occurrence) =>
     (person === 'all' || o.person === person) &&
     (status === 'all' || o.settled === (status === 'paid')) &&
     (kind === 'all' || (kind === 'recurring' ? o.recurring : kind === 'installments' ? o.installment !== null : o.nature === kind)) &&
+    (need === 'all' || ledger.needOf(o) === need) &&
     (category === 'all' || o.categoryId === category) &&
     (!text || normalize(`${o.description} ${o.tag} ${o.notes}`).includes(text));
   const items = all.filter(matches);
@@ -87,6 +88,9 @@ function MonthExpenses() {
           <option value="all">Todos os tipos</option>
           {(Object.keys(NATURE_LABEL) as Nature[]).map((n) => <option key={n} value={n}>{NATURE_LABEL[n]}s</option>)}
           <option value="recurring">Recorrentes</option><option value="installments">Parceladas</option>
+        </select>
+        <select aria-label="Classificação" value={need} onChange={(e) => setNeed(e.target.value as Need | 'all')}>
+          <option value="all">Essenciais e outras</option><option value="essential">Só essenciais</option><option value="other">Só outras</option>
         </select>
         <select aria-label="Categoria" value={category} onChange={(e) => setCategory(e.target.value)}>
           <option value="all">Todas as categorias</option>
