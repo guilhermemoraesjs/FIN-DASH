@@ -348,7 +348,8 @@ body:has(dialog[open]) { overflow: hidden; }
 
 /* Renda extra e novidades */
 .panel + .columns { margin-top: 16px; } .columns + .columns { margin-top: 16px; }
-.data .part th, .data.plan-table .part :is(th, td) { color: var(--ink-2); font-size: 14px; } .part th { padding-left: 14px !important; } .need-table { margin-bottom: 20px; }
+.plan-table .part :is(th, td) { color: var(--ink-2); font-weight: 400; }
+@media (min-width: 700px) { .plan-table .part :is(th, td) { font-size: 14px; } .data.plan-table .part th { padding-left: 14px; } } .need-table { margin-bottom: 20px; }
 .facts .total dt { color: var(--ink); font-weight: 600; } .facts .total { border-top: 1px solid var(--line); padding-top: 9px; } .facts .sub { padding-left: 14px; font-size: 13px; }
 .facts .sub dd { font-weight: 500; color: var(--ink-2); } .hero > .facts { margin: 0; }
 .activity-amount { display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px; } .activity-amount strong { font-size: 26px; letter-spacing: -.02em; }
