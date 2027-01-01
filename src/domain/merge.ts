@@ -119,6 +119,7 @@ function groupOf(collection: CollectionName, field: string, docs: Doc[]): string
     // No cartão, a data decide a fatura.
     if (field === 'date' && docs.some((d) => (d as Entry).cardId)) return 'method';
   }
+  if (collection === 'purchases' && field === 'boughtOn') return 'bought';
   // Reais e porcentagem não se misturam.
   if (collection === 'plans' && ['uber', 'shifts'].includes(field) &&
     new Set(docs.map((d) => (d as MonthPlan).split)).size > 1) return 'split';

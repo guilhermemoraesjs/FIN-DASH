@@ -144,6 +144,48 @@ await finish(async () => {
     assert.equal(await due(gui.page), await due(tati.page));
   });
 
+  await step('Compras: o que um anota aparece para o outro, e a mesma compra registrada pelos dois vira uma despesa só', async () => {
+    await Promise.all(pages.map((page) => go(page, 'compras')));
+    await gui.page.locator('.page-header').getByRole('button', { name: 'Adicionar item' }).click();
+    await dialog(gui.page).getByLabel('Nome do produto', { exact: true }).fill('Cafeteira');
+    await dialog(gui.page).getByLabel('Valor estimado (opcional)', { exact: true }).fill('320');
+    await dialog(gui.page).getByRole('button', { name: 'Adicionar' }).click();
+    await closed(gui.page);
+    const mark = (page) => page.getByRole('button', { name: 'Marcar Cafeteira como comprado', exact: true });
+    const marked = (page) => page.getByRole('button', { name: 'Desmarcar Cafeteira como comprado', exact: true });
+    await mark(tati.page).waitFor();
+    const before = (await documents('entries')).length;
+    // Só marcar: aparece para o outro e não mexe em Saídas.
+    await mark(tati.page).click();
+    await dialog(tati.page).getByRole('button', { name: /^Não, apenas marcar/ }).click();
+    await marked(gui.page).waitFor();
+    assert.equal((await documents('entries')).length, before);
+    await marked(gui.page).click();
+    await mark(tati.page).waitFor();
+    // Os dois registram sem internet.
+    const register = async (page) => {
+      await mark(page).click();
+      await dialog(page).getByRole('button', { name: /^Sim, registrar/ }).click();
+      await dialog(page).getByLabel('Categoria', { exact: true }).selectOption({ label: 'Mercado' });
+      await dialog(page).getByRole('button', { name: 'Adicionar' }).click();
+      await closed(page);
+    };
+    await Promise.all([gui, tati].map((d) => d.context.setOffline(true)));
+    await register(gui.page);
+    await register(tati.page);
+    await gui.context.setOffline(false);
+    await until(async () => Boolean(await entry('Cafeteira')), 'despesa do Gui');
+    await tati.context.setOffline(false);
+    await tati.page.getByText('precisa de decisão').waitFor({ timeout: 30000 });
+    await tati.page.getByRole('button', { name: 'Resolver' }).click();
+    await dialog(tati.page).getByText('já foi registrada como despesa').waitFor();
+    assert.equal(await dialog(tati.page).getByRole('button', { name: 'Gravar mesmo assim' }).count(), 0);
+    await dialog(tati.page).getByRole('button', { name: 'Descartar a minha' }).click();
+    await closed(tati.page);
+    assert.equal((await documents('entries')).filter((e) => e.description === 'Cafeteira').length, 1);
+    await Promise.all(pages.map((page) => page.locator('.row', { hasText: 'Cafeteira' }).getByText('Despesa registrada').waitFor()));
+  });
+
   await step('nome da fonte trocado por um aparece para o outro', async () => {
     await go(gui.page, 'config');
     await gui.page.getByRole('radio', { name: 'Entradas' }).check();

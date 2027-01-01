@@ -5,7 +5,7 @@ import { Ledger } from '../src/domain/ledger';
 import { withFuelCategory } from '../src/domain/fuel';
 import { FUEL } from '../src/domain/seed';
 import { applyOps } from '../src/data/store';
-import { emptyDatabase, type Card, type Database, type Goal, type Op } from '../src/domain/types';
+import { emptyDatabase, type Card, type Database, type Goal, type Op, type Purchase } from '../src/domain/types';
 
 export const TODAY = '2026-07-10';
 
@@ -28,6 +28,11 @@ export const expense = (over: Partial<EntryDraft> = {}): EntryDraft => ({
 export const income = (over: Partial<EntryDraft> = {}): EntryDraft => expense({
   kind: 'income', description: 'Salário', amount: 500000, categoryId: 'inc-salario-gui',
   nature: null, method: null, ...over,
+});
+
+export const purchase = (over: Partial<Purchase> = {}): Purchase => ({
+  id: 'item', name: 'Liquidificador', category: 'home', month: '2026-07', person: null, amount: null, notes: '',
+  bought: false, boughtOn: null, expenseId: null, createdAt: '', ...over,
 });
 
 /** Banco em memória com a mesma semântica das lojas reais. */
@@ -54,6 +59,10 @@ export function fullDatabase(): Database {
       { id: 'f', kind: 'income', name: 'Freelance', icon: 'coins', adjustable: false, active: true, extra: true }],
     goals: [goal],
     plans: [{ id: '2026-07', goal: 90000, split: 'percent', uber: 60, shifts: null, uberDays: 10, shiftCount: 2, shiftValue: 35000 }],
+    purchases: [
+      purchase({ id: 'toalhas', name: 'Toalhas "Ção"\n😀', category: 'home', person: 'tati', amount: 12990, notes: '"a";\n😀' }),
+      purchase({ id: 'presente', category: 'gifts', bought: true, boughtOn: '2026-07-09', expenseId: 'compra-presente' }),
+    ],
   });
   const credit = { method: 'credit', cardId: 'nu' } as const;
   sim.run((l) => createEntry(income({ settled: true, settledOn: '2026-07-10', accountId: 'c' }), l));

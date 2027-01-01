@@ -42,6 +42,8 @@ describe('recusa o arquivo inteiro', () => {
     'tipo de categoria trocado': (d) => { d.categories[0].kind = 'income'; },
     'meta inexistente': (d) => { d.contributions[0].goalId = 'nada'; },
     'repetição inexistente': (d) => { d.series = d.series.filter((s: any) => s.mode === 'installments'); },
+    'item de compra sem nome': (d) => { d.purchases[0].name = ''; },
+    'item comprado sem data': (d) => { d.purchases[1].boughtOn = null; },
     'intervalo inválido': (d) => { d.series[0].intervalMonths = 0.5; },
     'reajustes fora de ordem': (d) => { d.series.find((s: any) => s.revisions.length > 1).revisions.reverse(); },
     'compra no cartão marcada como paga': (d) => {

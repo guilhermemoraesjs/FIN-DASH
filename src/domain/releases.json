@@ -1,7 +1,21 @@
 [
   {
-    "version": "1.2",
+    "version": "1.3",
     "date": null,
+    "title": "Lista de compras",
+    "news": [
+      "Nova aba Compras: uma lista por mês, dos dois, com categoria, responsável, valor estimado e observações.",
+      "Pendentes e comprados ficam separados, com a contagem de cada um e a estimativa do que falta. Os meses anteriores continuam lá.",
+      "Ao marcar como comprado um item com valor, o app pergunta se vocês querem registrar a despesa. Ela só é criada quando vocês concluem o registro."
+    ],
+    "improvements": [
+      "O backup passa a incluir a lista de compras. Os arquivos antigos continuam valendo."
+    ],
+    "fixes": []
+  },
+  {
+    "version": "1.2",
+    "date": "2026-12-31",
     "title": "Novo visual e marca própria",
     "news": [
       "O FIN-DASH ganhou uma marca: símbolo, logotipo e ícone novos, no login, no menu e na tela de início.",

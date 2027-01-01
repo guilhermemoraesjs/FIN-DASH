@@ -10,7 +10,7 @@ export const RAW_COLLECTIONS = [...COLLECTIONS, 'revisions'] as const;
  * Coleções que as regras publicadas podem ainda não conhecer. A recusa delas não significa que a
  * pessoa perdeu o acesso: o app segue sem o que depende das regras novas.
  */
-export const LATER_COLLECTIONS: readonly string[] = ['plans'];
+export const LATER_COLLECTIONS: readonly string[] = ['plans', 'purchases'];
 export type RawCollection = CollectionName | 'revisions';
 export interface RawDoc { id: string; [field: string]: unknown }
 export interface RawWrite { collection: RawCollection; id: string; doc: RawDoc | null }

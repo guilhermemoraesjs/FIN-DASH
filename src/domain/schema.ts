@@ -101,6 +101,11 @@ const SHAPES: Record<CollectionName, Record<string, Check>> = {
     id: isMonth, goal: int(0, MAX_AMOUNT), split: oneOf('value', 'percent'), uber: orNull(share), shifts: orNull(share),
     uberDays: int(0, 31), shiftCount: int(0, 100), shiftValue: orNull(money),
   },
+  purchases: {
+    id: isId, name: text(100, 1), category: oneOf('home', 'food', 'clothing', 'personal', 'electronics', 'gifts', 'other'), month: isMonth,
+    person: orNull(person), amount: orNull(money), notes: text(500), bought: bool,
+    boughtOn: (v, d) => (d.bought ? isDate(v) : v === null), expenseId: orNull(isId), createdAt: text(40),
+  },
 };
 
 function problemIn(value: unknown, shape: Record<string, Check>): string | null {
@@ -116,7 +121,7 @@ export const invalidField = (collection: CollectionName, doc: unknown): string |
 
 const LABEL: Record<CollectionName, string> = {
   entries: 'Lançamento', series: 'Repetição', cards: 'Cartão', accounts: 'Conta', categories: 'Categoria',
-  payments: 'Pagamento de fatura', goals: 'Meta', contributions: 'Movimento de meta', plans: 'Plano do mês',
+  payments: 'Pagamento de fatura', goals: 'Meta', contributions: 'Movimento de meta', plans: 'Plano do mês', purchases: 'Item de compra',
 };
 const nameOf = (doc: Record<string, unknown> | null) => {
   const revisions = doc?.revisions as { description?: unknown }[] | undefined;

@@ -1,4 +1,4 @@
-import type { AccountType, GoalType, Nature, Need, PaymentMethod } from './types';
+import type { AccountType, GoalType, Nature, Need, PaymentMethod, PurchaseCategory } from './types';
 
 export const NATURE_LABEL: Record<Nature, string> = {
   fixed: 'Fixa',
@@ -33,6 +33,16 @@ export const GOAL_LABEL: Record<GoalType, string> = {
   purchase: 'Aquisição',
   investment: 'Investimento',
   other: 'Outro objetivo',
+};
+
+export const PURCHASE_LABEL: Record<PurchaseCategory, string> = {
+  home: 'Casa',
+  food: 'Alimentação',
+  clothing: 'Vestuário',
+  personal: 'Pessoal',
+  electronics: 'Eletrônicos',
+  gifts: 'Presentes',
+  other: 'Outros',
 };
 
 export const INTERVAL_LABEL: Record<number, string> = {

@@ -314,7 +314,7 @@ describe('dois aparelhos', () => {
 
 describe('backup', () => {
   it('aceita o arquivo da versão anterior, sem planos', () => {
-    const { plans: _plans, ...old } = emptyDatabase();
+    const { plans: _plans, purchases: _purchases, ...old } = emptyDatabase();
     const text = (version: number) => JSON.stringify({ app: 'fin-dash', version, data: old });
     expect(parseBackup(text(1)).plans).toEqual([]);
     expect(() => parseBackup(text(2))).toThrow('incompleto');

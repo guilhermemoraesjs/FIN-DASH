@@ -29,6 +29,7 @@ Não coloque os e-mails no repositório: ele é público.
 - **Ganhos** de Uber e plantão são entradas comuns, lidas pelas duas telas, e por isso contam uma vez só.
 - **Uber** (`extra.ts`): `amount` é o valor bruto, que vale em Entradas e na meta de renda extra. `fuel` é a gasolina daquele dia, só informativa: serve para o líquido e as médias e nunca muda o saldo. Registros antigos com `costs` guardam o líquido em `amount` e continuam como estavam.
 - **Gasolina** (`fuel.ts`): cada abastecimento é uma despesa da categoria `exp-gasolina`, criada no primeiro deles, com `liters` em mililitros. É o único registro que tira dinheiro. A aba usa a data do abastecimento; no cartão, a despesa pesa no mês da fatura, como as outras compras.
+- **Compras** (`shopping.ts`): lista mensal do casal, fora de todo cálculo. Marcar um item muda só o item. A despesa nasce apenas quando o formulário de Saídas é concluído, na mesma gravação que marca o item, com o id derivado dele (`compra-…`). Antes de enviar, `check.ts` confere no servidor se a compra já virou despesa, e nesse caso não há como insistir.
 - **Uber e abastecimentos** são sempre do Gui, mesmo quando a Tati registra.
 - **Metas do mês** ficam em `plans`, um documento por mês, e não passam para o seguinte. Só o valor padrão do plantão continua até ser trocado.
 - **Hoje** (`today.ts`) só lê o `Ledger`, sempre no mês atual. As contas vêm de `bills`, onde a compra no cartão existe apenas dentro da fatura. Atrasadas de meses anteriores aparecem na agenda e ficam fora da conta do mês.
@@ -66,7 +67,7 @@ Restaurar confere o arquivo inteiro antes de gravar e mostra o que vai mudar. Re
 
 ## Publicar regras novas
 
-Regras primeiro, site depois. As regras atuais aceitam tudo o que a versão anterior grava. Enquanto elas não forem publicadas, o app funciona sem o que depende delas (classificação gravada, plantões e metas de renda extra) e avisa em Planejamento › Renda extra. A gasolina do dia de Uber e os litros do abastecimento não têm esse modo: sem as regras novas, o servidor recusa o registro que os traz, e o app avisa. Depois de publicar, recarregue o app.
+Regras primeiro, site depois. As regras atuais aceitam tudo o que a versão anterior grava. Enquanto elas não forem publicadas, o app funciona sem o que depende delas (classificação gravada, plantões e metas de renda extra) e avisa em Planejamento › Renda extra. A gasolina do dia de Uber e os litros do abastecimento não têm esse modo: sem as regras novas, o servidor recusa o registro que os traz, e o app avisa. A lista de compras também depende das regras novas: até lá, a aba abre com um aviso e nada mais muda. Depois de publicar, recarregue o app.
 
 ## Código
 

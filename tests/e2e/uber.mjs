@@ -214,7 +214,7 @@ try {
     await go('hoje', 'Hoje');
     assert.equal(await text(page.locator('.tabbar')), 'Hoje Entradas Saídas Plano Mais');
     await page.locator('.tabbar').getByRole('button', { name: 'Mais' }).click();
-    assert.deepEqual((await dialog.getByRole('link').allInnerTexts()).slice(0, 3), ['Uber', 'Gasolina', 'Visão geral']);
+    assert.deepEqual((await dialog.getByRole('link').allInnerTexts()).slice(0, 3), ['Compras', 'Uber', 'Gasolina']);
     if (shots) { await page.waitForTimeout(400); await page.screenshot({ path: `${shots}/mais.png` }); }
     await dialog.getByRole('link', { name: 'Uber' }).click();
     await closed();

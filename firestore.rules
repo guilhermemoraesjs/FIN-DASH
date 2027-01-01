@@ -181,6 +181,20 @@ service cloud.firestore {
         && whole(d.uberDays, 0, 31) && whole(d.shiftCount, 0, 100)
         && (d.shiftValue == null || money(d.shiftValue));
     }
+    // Lista de compras. A despesa ligada ao item pode ter sido apagada depois, então só o formato é conferido.
+    function validPurchase(d) {
+      return d.keys().hasOnly(['id', 'name', 'category', 'month', 'person', 'amount', 'notes', 'bought', 'boughtOn', 'expenseId', 'createdAt'])
+        && filled(d.name, 100)
+        && d.category in ['home', 'food', 'clothing', 'personal', 'electronics', 'gifts', 'other']
+        && month(d.month)
+        && (d.person == null || person(d.person))
+        && (d.amount == null || money(d.amount))
+        && text(d.notes, 0, 500)
+        && d.bought is bool
+        && (d.bought ? date(d.boughtOn) : d.boughtOn == null)
+        && (d.expenseId == null || isId(d.expenseId))
+        && text(d.createdAt, 0, 40);
+    }
     function validMarker(d) {
       return d.keys().hasOnly(['id', 'by', 'startedAt']) && person(d.by) && text(d.startedAt, 1, 40);
     }
@@ -246,6 +260,10 @@ service cloud.firestore {
       match /plans/{id} {
         allow read, delete: if isMember();
         allow create, update: if mayWrite(id) && validPlan(request.resource.data);
+      }
+      match /purchases/{id} {
+        allow read, delete: if isMember();
+        allow create, update: if mayWrite(id) && validPurchase(request.resource.data);
       }
       // Aviso de restauração em andamento.
       match /control/restore {

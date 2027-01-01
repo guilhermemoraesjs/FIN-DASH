@@ -1,13 +1,14 @@
 // Uma base só: o que um cadastra, o outro vê igual, em qualquer aparelho.
 // Uso: npm run test:family         (SHOTS=pasta salva telas)
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { addExpense, admin, closed, dialog, documents, enter, finish, go, leave, newContext, openNew, openPage, shot, step, until } from './apoio.mjs';
 
 const { devices } = createRequire(import.meta.url)('playwright');
-const PAGES = ['hoje', 'inicio', 'entradas', 'saidas', 'saidas/parcelas', 'planejamento', 'planejamento/renda', 'planejamento/futuro',
+const PAGES = ['hoje', 'inicio', 'entradas', 'saidas', 'saidas/parcelas', 'compras', 'planejamento', 'planejamento/renda', 'planejamento/futuro',
   'planejamento/calendario', 'uber', 'gasolina', 'cartoes', 'cartoes/contas', 'relatorios', 'metas'];
-const NAMES = ['entries', 'series', 'revisions', 'cards', 'accounts', 'categories', 'payments', 'goals', 'contributions', 'plans'];
+const NAMES = ['entries', 'series', 'revisions', 'cards', 'accounts', 'categories', 'payments', 'goals', 'contributions', 'plans', 'purchases'];
 const everything = async () => Object.fromEntries(await Promise.all(NAMES.map(async (n) => [n, await documents(n)])));
 
 await finish(async () => {
@@ -111,5 +112,25 @@ await finish(async () => {
     const [a, b] = await Promise.all([read(gui.page), read(again.page)]);
     assert.deepEqual(a, b);
     assert.deepEqual(await everything(), before);
+  });
+
+  await step('com as regras anteriores à lista de compras, só ela fica fechada', async () => {
+    const rules = readFileSync('firestore.rules', 'utf8');
+    const old = rules.replace(/ *match \/purchases\/\{id\} \{[\s\S]*?\n {6}\}\n/, '');
+    assert.ok(old.length < rules.length);
+    const sent = await fetch('http://127.0.0.1:8080/emulator/v1/projects/demo-fin-dash:securityRules', {
+      method: 'PUT', body: JSON.stringify({ rules: { files: [{ name: 'firestore.rules', content: old }] } }),
+    });
+    assert.ok(sent.ok);
+    const { page } = await enter('gui@example.com');
+    await page.locator('.agenda').waitFor();
+    await go(page, 'compras');
+    await page.getByText('A lista de compras ainda não foi liberada').waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Adicionar item' }).filter({ visible: true }).count(), 0);
+    await addExpense(page, 'Com regras antigas', '10');
+    await until(async () => (await documents('entries')).some((e) => e.description === 'Com regras antigas'), 'despesa com as regras antigas');
+    // O que depende dos planos, já publicados, continua disponível.
+    await go(page, 'planejamento/renda');
+    await page.getByRole('button', { name: 'Definir metas' }).waitFor();
   });
 });

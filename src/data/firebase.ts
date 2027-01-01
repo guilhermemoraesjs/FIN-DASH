@@ -131,7 +131,7 @@ export function createFirestoreRemote(email: string): Remote {
         }, (error) => {
           if (!LATER_COLLECTIONS.includes(name) || codeOf(error) !== 'permission-denied') return failed(error);
           raw[name] = [];
-          events.onLimited?.();
+          events.onLimited?.(name);
           received(name, false);
         })),
         onSnapshot(at('control', 'restore'), { includeMetadataChanges: true }, (snapshot) => {

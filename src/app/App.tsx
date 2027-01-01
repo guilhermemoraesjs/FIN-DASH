@@ -1,6 +1,6 @@
 import {
   ArrowDownLeft, ArrowUpRight, CalendarRange, Car, ChartNoAxesColumn, CreditCard, Ellipsis, Fuel as FuelIcon, House, LayoutGrid, Plus,
-  Settings as SettingsIcon, Target, type LucideIcon,
+  Settings as SettingsIcon, ShoppingCart, Target, type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Cards } from '../pages/Cards';
@@ -12,6 +12,7 @@ import { Overview } from '../pages/Overview';
 import { Planning } from '../pages/Planning';
 import { Reports } from '../pages/Reports';
 import { Settings } from '../pages/Settings';
+import { Shopping } from '../pages/Shopping';
 import { Today } from '../pages/Today';
 import { EntryEditor } from '../ui/EntryEditor';
 import { QuickEditor } from '../ui/QuickEditor';
@@ -25,6 +26,7 @@ const MODULES: { id: string; label: string; short?: string; icon: LucideIcon; pr
   { id: 'inicio', label: 'Visão geral', icon: LayoutGrid },
   { id: 'entradas', label: 'Entradas', icon: ArrowDownLeft, primary: true },
   { id: 'saidas', label: 'Saídas', icon: ArrowUpRight, primary: true },
+  { id: 'compras', label: 'Compras', icon: ShoppingCart, daily: true },
   { id: 'uber', label: 'Uber', icon: Car, daily: true },
   { id: 'gasolina', label: 'Gasolina', icon: FuelIcon, daily: true },
   { id: 'planejamento', label: 'Planejamento', short: 'Plano', icon: CalendarRange, primary: true },
@@ -51,8 +53,9 @@ function useRoute() {
 
 export function App() {
   const { page, view, param } = useRoute();
-  const { editor, openEditor, news } = useApp();
+  const { editor, openEditor, news, status } = useApp();
   const [menu, setMenu] = useState<'add' | 'more' | null>(null);
+  const [newPurchase, setNewPurchase] = useState(false);
   const main = useRef<HTMLElement>(null);
   const module = MODULES.find((m) => m.id === page)!;
 
@@ -60,6 +63,7 @@ export function App() {
     document.title = `${module.label} · FIN-DASH`;
     window.scrollTo(0, 0);
     setMenu(null);
+    setNewPurchase(false);
   }, [module, view]);
 
   // Com novidade não vista, Configurações já abre nela.
@@ -75,10 +79,12 @@ export function App() {
     setMenu(null);
     openQuick(kind);
   };
+  const shopping = page === 'compras' && !status.shoppingClosed;
   // Nas telas de um tipo só, a escolha já é óbvia.
   const quickAdd = () => {
     if (page === 'entradas') add('income');
     else if (page === 'saidas') add('expense');
+    else if (shopping) setNewPurchase(true);
     else if (page === 'uber') addQuick('income');
     else if (page === 'gasolina') addQuick('expense');
     else setMenu('add');
@@ -105,6 +111,7 @@ export function App() {
           {page === 'inicio' && <Overview />}
           {page === 'entradas' && <Incomes />}
           {page === 'saidas' && <Expenses view={view} />}
+          {page === 'compras' && <Shopping adding={newPurchase} onAdding={setNewPurchase} />}
           {page === 'uber' && <Uber />}
           {page === 'gasolina' && <Fuel />}
           {page === 'planejamento' && <Planning view={view} param={param} />}
@@ -115,7 +122,7 @@ export function App() {
         </div>
       </main>
 
-      <button className="fab" aria-label="Novo lançamento" onClick={quickAdd}><Plus size={24} /></button>
+      <button className="fab" aria-label={shopping ? 'Adicionar item' : 'Novo lançamento'} onClick={quickAdd}><Plus size={24} /></button>
       <nav className="tabbar" aria-label="Módulos">
         {MODULES.filter((m) => m.primary).map((m) => (
           <a key={m.id} href={`#/${m.id}`} aria-current={m.id === page ? 'page' : undefined}>
