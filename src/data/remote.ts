@@ -20,8 +20,8 @@ export interface RemoteEvents {
   /** Banco completo confirmado pelo servidor. */
   onData(db: Database, marker: RestoreMarker | null): void;
   onLive(live: boolean): void;
-  /** As regras publicadas são anteriores a esta versão do app. */
-  onLimited?(): void;
+  /** As regras publicadas são anteriores a esta versão do app e não conhecem a coleção. */
+  onLimited?(collection: string): void;
   /** A pessoa deixou de ter acesso. */
   onRevoked(): void;
 }

@@ -2,6 +2,7 @@ import { isArchived } from './archive';
 import { invoiceMonthFor, openInvoiceMonth } from './cards';
 import { addMonths, dayOf, isDate, isMonth, monthOf, monthsBetween, type ISODate, type Month } from './dates';
 import { projectEntry, type Invoice, type Ledger } from './ledger';
+import { isLinkedId } from './linked';
 import { formatMoney, MAX_AMOUNT, splitCents, sumBy, type Cents } from './money';
 import { MAX_LITERS } from './schema';
 import { FUEL, isGuis, UBER } from './seed';
@@ -179,13 +180,14 @@ const setEntry = (doc: Entry): Op => ({ type: 'set', collection: 'entries', doc 
 const setSeries = (doc: Series): Op => ({ type: 'set', collection: 'series', doc });
 const removeEntry = (id: string): Op => ({ type: 'delete', collection: 'entries', id });
 
-export function createEntry(draft: EntryDraft, ledger: Ledger): Op[] {
+/** `id` fixo quando a despesa nasce de um item de compra: registrar de novo cai no mesmo documento. */
+export function createEntry(draft: EntryDraft, ledger: Ledger, id: string = newId()): Op[] {
   assertValid(draft, ledger);
   const fields = fieldsOf(draft);
   const invoiceMonth = invoiceOf(draft, ledger);
   if (draft.repeat === 'none') {
     return [setEntry({
-      ...fields, ...statusOf(draft), ...(costsOf(draft) ? { costs: costsOf(draft) } : {}), ...detailsOf(draft), id: newId(), date: draft.date, invoiceMonth,
+      ...fields, ...statusOf(draft), ...(costsOf(draft) ? { costs: costsOf(draft) } : {}), ...detailsOf(draft), id, date: draft.date, invoiceMonth,
       seriesId: null, index: null, skipped: false, createdAt: nowISO(),
     })];
   }
@@ -196,7 +198,7 @@ export function createEntry(draft: EntryDraft, ledger: Ledger): Op[] {
     ? splitCents(draft.amount, draft.installments)
     : { base: draft.amount, remainder: 0 };
   const series: Series = {
-    id: newId(),
+    id,
     kind: draft.kind,
     mode: parcelled ? 'installments' : 'recurring',
     startMonth: addMonths(monthOf(draft.date), -firstIndex * interval),
@@ -234,7 +236,10 @@ export function updateEntry(item: Occurrence, draft: EntryDraft, scope: Scope, l
   const series = ledger.series(item.seriesId);
 
   if (!series || item.index === null) {
-    if (draft.repeat !== 'none') return [removeEntry(item.id), ...createEntry(draft, ledger)];
+    if (draft.repeat !== 'none') {
+      // A despesa de uma compra guarda o id ao virar repetição, mesmo que o item já tenha saído da lista.
+      return [removeEntry(item.id), ...createEntry(draft, ledger, isLinkedId(item.id) ? item.id : undefined)];
+    }
     return [setEntry(edited(item, draft, ledger))];
   }
 

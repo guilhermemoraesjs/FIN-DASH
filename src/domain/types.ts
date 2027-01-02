@@ -181,6 +181,26 @@ export interface MonthPlan {
   shiftValue: Cents | null;
 }
 
+export type PurchaseCategory = 'home' | 'food' | 'clothing' | 'personal' | 'electronics' | 'gifts' | 'other';
+
+/** Item da lista de compras. É só um lembrete: nada aqui entra em cálculo financeiro. */
+export interface Purchase {
+  id: string;
+  name: string;
+  category: PurchaseCategory;
+  /** Lista do mês em que pretendem comprar. */
+  month: Month;
+  person: PersonId | null;
+  /** Estimativa; null = não informada. */
+  amount: Cents | null;
+  notes: string;
+  bought: boolean;
+  boughtOn: ISODate | null;
+  /** Lançamento ou repetição registrado a partir do item. Pode já ter sido apagado em Saídas. */
+  expenseId: string | null;
+  createdAt: string;
+}
+
 export interface Database {
   entries: Entry[];
   series: Series[];
@@ -191,11 +211,12 @@ export interface Database {
   goals: Goal[];
   contributions: Contribution[];
   plans: MonthPlan[];
+  purchases: Purchase[];
 }
 
 export type CollectionName = keyof Database;
 export const COLLECTIONS: readonly CollectionName[] = [
-  'entries', 'series', 'cards', 'accounts', 'categories', 'payments', 'goals', 'contributions', 'plans',
+  'entries', 'series', 'cards', 'accounts', 'categories', 'payments', 'goals', 'contributions', 'plans', 'purchases',
 ];
 
 export type DocOf<C extends CollectionName> = Database[C][number];
@@ -208,7 +229,7 @@ export type Op =
 
 export const emptyDatabase = (): Database => ({
   entries: [], series: [], cards: [], accounts: [],
-  categories: [], payments: [], goals: [], contributions: [], plans: [],
+  categories: [], payments: [], goals: [], contributions: [], plans: [], purchases: [],
 });
 
 /** Lançamento pronto para tela e cálculo. */

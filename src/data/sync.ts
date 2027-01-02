@@ -3,6 +3,7 @@ import type { ISODate } from '../domain/dates';
 import {
   applyWrites, keepMine, keepTheirs, lookupIn, mergeChange, pathOf, same, type Change, type Lookup, type Part, type Problem, type Write,
 } from '../domain/merge';
+import { twinOf } from '../domain/linked';
 import type { CollectionName, Database, Doc, Entry, PersonId } from '../domain/types';
 import type { Remote, RestoreMarker, Tx } from './remote';
 import { isArchivable } from '../domain/archive';
@@ -46,6 +47,7 @@ export class SyncStore implements Store {
   private echoes = new Map<string, Write & { previous: Doc | null; until: number }>();
   private live = false;
   private limited = false;
+  private shoppingClosed = false;
   private closed = false;
   private restoring = false;
   private sending: Promise<void> | null = null;
@@ -94,8 +96,9 @@ export class SyncStore implements Store {
         this.live = live;
         this.publish();
       },
-      onLimited: () => {
-        this.limited = true;
+      onLimited: (collection) => {
+        if (collection === 'purchases') this.shoppingClosed = true;
+        else this.limited = true;
         this.publish();
       },
       onRevoked: () => {
@@ -156,6 +159,7 @@ export class SyncStore implements Store {
     const sync: SyncState = !online ? 'offline' : waiting ? 'saving' : 'synced';
     this.onChange({
       db, sync, pending: this.queue.length, problems: this.queue.filter((c) => c.problem), restore: this.restoreStatus(), limited: this.limited,
+      shoppingClosed: this.shoppingClosed,
     });
   }
 
@@ -445,13 +449,15 @@ const reasonOf = (error: unknown, remote: Remote) =>
     : remote.isRefusal(error) ? 'O servidor recusou parte dos registros.'
       : 'A conexão falhou.';
 
-/** Lê os documentos da alteração e as repetições de que eles dependem. */
+/** Lê os documentos da alteração, as repetições de que eles dependem e onde mais a despesa de uma compra poderia estar. */
 async function readParts(tx: Tx, parts: Part[]): Promise<Lookup> {
   const wanted = new Map<string, { collection: CollectionName; id: string }>();
   for (const part of parts) {
     wanted.set(pathOf(part), part);
     const seriesId = part.collection === 'entries' ? (part.after as Entry | null)?.seriesId : null;
     if (seriesId) wanted.set(`series/${seriesId}`, { collection: 'series', id: seriesId });
+    const twin = twinOf(part);
+    if (twin) wanted.set(pathOf(twin), twin);
   }
   const docs = new Map(await Promise.all([...wanted].map(async ([path, w]) => [path, await tx.get(w.collection, w.id)] as const)));
   return (collection, id) => docs.get(`${collection}/${id}`) ?? null;

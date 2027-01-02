@@ -5,8 +5,8 @@ import type { Month } from './dates';
 import { findProblems } from './schema';
 import { COLLECTIONS, personName, type Database } from './types';
 
-/** 2: planos de renda extra, classificação das despesas e custos das entradas. 3: gasolina do dia e litros. */
-export const SCHEMA_VERSION = 3;
+/** 2: planos de renda extra, classificação das despesas e custos das entradas. 3: gasolina do dia e litros. 4: lista de compras. */
+export const SCHEMA_VERSION = 4;
 
 export const exportBackup = (db: Database): string =>
   JSON.stringify({ app: 'fin-dash', version: SCHEMA_VERSION, exportedAt: new Date().toISOString(), data: db }, null, 2);
@@ -28,6 +28,7 @@ export function parseBackup(text: string): Database {
   }
   // Arquivos da versão 1 não tinham planos; o resto não mudou.
   if (version === 1 && !('plans' in data)) data.plans = [];
+  if (version <= 3 && !('purchases' in data)) data.purchases = [];
   if (!COLLECTIONS.every((name) => Array.isArray(data[name])) || Object.keys(data).length !== COLLECTIONS.length) {
     throw new Error('O backup está incompleto ou foi alterado. Nada foi restaurado.');
   }

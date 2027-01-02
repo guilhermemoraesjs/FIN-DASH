@@ -1,5 +1,6 @@
 import { isArchivable, setArchived } from './archive';
 import { projectEntry } from './ledger';
+import { registeredBefore, registeredMessage } from './linked';
 import { invalidField } from './schema';
 import { DEFAULT_CATEGORIES, emptyPlan } from './seed';
 import { normalize } from './text';
@@ -119,6 +120,7 @@ function groupOf(collection: CollectionName, field: string, docs: Doc[]): string
     // No cartão, a data decide a fatura.
     if (field === 'date' && docs.some((d) => (d as Entry).cardId)) return 'method';
   }
+  if (collection === 'purchases' && field === 'boughtOn') return 'bought';
   // Reais e porcentagem não se misturam.
   if (collection === 'plans' && ['uber', 'shifts'].includes(field) &&
     new Set(docs.map((d) => (d as MonthPlan).split)).size > 1) return 'split';
@@ -166,6 +168,12 @@ const EDITED = 'Vocês dois mudaram a mesma informação.';
 
 /** Compara a alteração com o servidor. Ou tudo pode ser gravado, ou nada é. */
 export function mergeChange(change: Change, lookup: Lookup): { writes: Write[]; problem?: undefined } | { problem: Problem } {
+  // `lookup` lê na própria transação: se o outro registrar a mesma compra no meio, ela recomeça e cai aqui.
+  const registered = registeredBefore(change.parts, lookup, same);
+  if (registered) {
+    const itemDeleted = change.parts.some((p) => p.collection === 'purchases' && p.after && p.base && !lookup('purchases', p.id));
+    return { problem: { kind: 'check', message: registeredMessage(registered, itemDeleted), differences: [], canForce: false } };
+  }
   const writes: Write[] = [];
   const differences: Difference[] = [];
   let deleted = false;

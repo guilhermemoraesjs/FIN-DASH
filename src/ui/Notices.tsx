@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { usePublishedVersion } from '../app/build';
 import { useApp } from '../app/state';
 import { fullDate, isDate, isMonth, monthLabel, monthName } from '../domain/dates';
-import { ACCOUNT_LABEL, GOAL_LABEL, METHOD_LABEL, NATURE_LABEL, NEED_LABEL } from '../domain/labels';
+import { ACCOUNT_LABEL, GOAL_LABEL, METHOD_LABEL, NATURE_LABEL, NEED_LABEL, PURCHASE_LABEL } from '../domain/labels';
 import type { Ledger } from '../domain/ledger';
 import type { Change, Difference } from '../domain/merge';
 import { formatLiters } from '../domain/fuel';
@@ -123,6 +123,7 @@ const FIELD: Record<string, string> = {
   need: 'Classificação', extra: 'Renda extra', costs: 'Custos', fuel: 'Gasolina do dia', liters: 'Litros', goal: 'Meta voluntária', split: 'Divisão', uber: 'Meta do Uber',
   shifts: 'Meta de plantões', uberDays: 'Dias de Uber', shiftCount: 'Plantões planejados', shiftValue: 'Valor do plantão',
   initial: 'Já guardado', deadline: 'Prazo', archived: 'Situação', icon: 'Ícone', adjustable: 'Dá para reduzir', month: 'Mês',
+  category: 'Categoria', bought: 'Situação', expenseId: 'Despesa',
 };
 
 const nameOf = (doc: Doc | null, ledger: Ledger): string => {
@@ -164,6 +165,10 @@ function show(field: string, doc: Doc, ledger: Ledger): string {
     return `${formatMoney(last.amount)}, dia ${last.day}${mode === 'recurring' && endIndex !== null ? ', com fim' : ''}`;
   }
   if (field === 'closingDay') return `Fecha dia ${(doc as Card).closingDay}, vence dia ${(doc as Card).dueDay}`;
+  if (field === 'category') return PURCHASE_LABEL[value as 'home'];
+  if (field === 'bought') return value ? 'Comprado' : 'Pendente';
+  if (field === 'expenseId') return value ? 'Registrada' : 'Não registrada';
+  if (field === 'person' && value === null) return 'Sem responsável';
   if (field === 'person') return personName(value as 'gui');
   if (field === 'categoryId') return ledger.category(value as string)?.name ?? '';
   if (field === 'nature') return NATURE_LABEL[value as 'fixed'] ?? '';

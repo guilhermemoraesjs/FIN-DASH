@@ -366,3 +366,10 @@ div.today { display: grid; gap: 16px; } div.today > *, div.today .stack > .panel
 .agenda .row-text strong { white-space: normal; } .facts div { gap: 12px; } .facts dd { white-space: nowrap; } .goal-lines li > span:nth-child(2) { text-align: right; }
 .row-text .row-notes { white-space: normal; }
 .fixed-person { display: flex; align-items: center; min-height: 40px; }
+
+/* Compras: categorias dentro de Pendentes e Comprados. */
+.shopping h3 { margin: 0; font-size: 14px; font-weight: 500; color: var(--ink-2); }
+.panel-head + .group.shopping { margin-top: 4px; }
+.group.shopping + .group.shopping { margin-top: 16px; }
+.shopping-asked { display: flex; justify-content: space-between; gap: 12px; }
+@media (max-width: 599px) { .shopping-empty { padding-inline: var(--s-4); } }

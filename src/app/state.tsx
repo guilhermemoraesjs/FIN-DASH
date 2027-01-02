@@ -7,11 +7,14 @@ import { monthOf, today as currentDay, type Month } from '../domain/dates';
 import { Ledger } from '../domain/ledger';
 import { invert, toChange, type Change } from '../domain/merge';
 import { invalidField } from '../domain/schema';
-import { COLLECTIONS, type Database, type EntryKind, type Occurrence, type Op, type PersonId } from '../domain/types';
+import { COLLECTIONS, type Database, type EntryKind, type Occurrence, type Op, type PersonId, type Purchase } from '../domain/types';
 
-/** `quick`: formulário curto de dia de Uber (entrada) ou de abastecimento (despesa). */
+/**
+ * `quick`: formulário curto de dia de Uber (entrada) ou de abastecimento (despesa).
+ * `purchase`: item de compra que passa a comprado quando, e só quando, a despesa é salva.
+ */
 export type EditorRequest =
-  | { mode: 'new'; kind: EntryKind; cardId?: string; preset?: Partial<EntryDraft>; quick?: boolean }
+  | { mode: 'new'; kind: EntryKind; cardId?: string; preset?: Partial<EntryDraft>; quick?: boolean; purchase?: Purchase }
   | { mode: 'edit'; item: Occurrence; quick?: boolean };
 
 interface Toast {
@@ -161,4 +164,5 @@ export function AppProvider(props: {
   return <Context.Provider value={value}>{props.children}</Context.Provider>;
 }
 
-export const isEmpty = (db: Database) => COLLECTIONS.every((name) => db[name].length === 0);
+/** Nenhum registro financeiro. A lista de compras não conta. */
+export const isEmpty = (db: Database) => COLLECTIONS.every((name) => name === 'purchases' || db[name].length === 0);

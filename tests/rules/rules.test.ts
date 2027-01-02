@@ -214,6 +214,12 @@ describe('dados inválidos são recusados', () => {
       'mês inválido': { id: '2026-13' }, 'meta negativa': { goal: -1 }, 'mais de 100%': { uber: 101 }, 'divisão estranha': { split: 'x' },
       'dias demais': { uberDays: 32 }, 'plantões quebrados': { shiftCount: 1.5 }, 'plantão de graça': { shiftValue: 0 }, 'campo desconhecido': { extra: 1 },
     }],
+    ['purchases', () => sample('purchases', (d) => !d.bought), {
+      'sem nome': { name: ' ' }, 'nome longo': { name: 'x'.repeat(101) }, 'categoria estranha': { category: 'x' }, 'mês inválido': { month: '2026-13' },
+      'pessoa estranha': { person: 'x' }, 'valor zero': { amount: 0 }, 'valor quebrado': { amount: 1.5 }, 'comprado sem data': { bought: true },
+      'pendente com data': { boughtOn: '2026-07-10' }, 'data inexistente': { bought: true, boughtOn: '2026-02-30' }, 'despesa inválida': { expenseId: 'a/b' },
+      'campo desconhecido': { price: 1 },
+    }],
     ['goals', () => sample('goals'), { 'alvo zero': { target: 0 }, 'inicial negativo': { initial: -1 }, 'prazo inválido': { deadline: '2026-13' } }],
     ['contributions', () => sample('contributions', (d) => (d.amount as number) > 0), {
       'meta inexistente': { goalId: 'nada' }, 'valor zero': { amount: 0 }, 'retirada ligada a um mês': { amount: -5 }, 'data inexistente': { date: '2026-11-31' },

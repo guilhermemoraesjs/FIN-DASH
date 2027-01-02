@@ -21,7 +21,7 @@ export interface RestorePlan {
 }
 
 /** Cadastros antes de quem depende deles. */
-const ORDER: CollectionName[] = ['categories', 'accounts', 'cards', 'goals', 'series', 'entries', 'payments', 'contributions', 'plans'];
+const ORDER: CollectionName[] = ['categories', 'accounts', 'cards', 'goals', 'series', 'entries', 'payments', 'contributions', 'plans', 'purchases'];
 
 export function planRestore(current: Database, backup: Database): RestorePlan {
   const lookup = lookupIn(current);

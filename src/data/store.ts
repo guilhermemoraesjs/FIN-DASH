@@ -25,6 +25,8 @@ export interface Snapshot {
   restore: RestoreStatus | null;
   /** O servidor ainda não aceita os campos novos (classificação, custos e metas de renda extra). */
   limited: boolean;
+  /** O servidor ainda não aceita a lista de compras. */
+  shoppingClosed: boolean;
 }
 
 export type RestoreOutcome =

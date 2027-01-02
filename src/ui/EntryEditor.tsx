@@ -12,6 +12,7 @@ import { applyWrites, toChange } from '../domain/merge';
 import { formatMoney, splitCents } from '../domain/money';
 import { ownCategory, renameAll } from '../domain/names';
 import { FUEL, isGuis, SHIFT, TATI_SALARY, UBER } from '../domain/seed';
+import { expenseExists, registerExpense } from '../domain/shopping';
 import { normalize } from '../domain/text';
 import { PEOPLE, type Nature, type Need } from '../domain/types';
 import { FuelCostField, invoiceFor, LitersField, optionName, PaymentFields, withInvoice } from './entryFields';
@@ -26,10 +27,11 @@ const OWN = '+';
 const personOptions = PEOPLE.map((p) => ({ value: p.id, label: p.name }));
 
 export function EntryEditor({ request }: { request: EditorRequest }) {
-  const { ledger: live, today, month, me, run, closeEditor, status } = useApp();
+  const { ledger: live, today, month, me, run, notify, closeEditor, status } = useApp();
   // O painel inteiro trabalha sobre o que a pessoa viu ao abrir; diferenças são tratadas no envio.
   const [ledger] = useState(live);
   const editing = request.mode === 'edit' ? request.item : null;
+  const purchase = request.mode === 'new' ? request.purchase : undefined;
   const kind = editing?.kind ?? (request.mode === 'new' ? request.kind : 'expense');
   const isExpense = kind === 'expense';
   const inSeries = Boolean(editing?.seriesId);
@@ -119,10 +121,16 @@ export function EntryEditor({ request }: { request: EditorRequest }) {
     setSubmitted(true);
     const final = resolve();
     if (Object.keys(final.errors).length) return;
+    // O outro pode ter registrado a mesma compra com este painel aberto, e até apagado o item depois.
+    if (purchase && expenseExists(live.db, purchase)) {
+      notify('Esta compra já foi registrada como despesa em outro aparelho.', 'error');
+      return closeEditor();
+    }
     const ok = run(() => {
       try {
         const ops = [...final.ops, ...(editing
-          ? updateEntry(editing, final.draft, scope, final.ledger) : createEntry(final.draft, final.ledger))];
+          ? updateEntry(editing, final.draft, scope, final.ledger)
+          : purchase ? registerExpense(purchase, final.draft, final.ledger, today) : createEntry(final.draft, final.ledger))];
         if (!renaming || !renamed) return ops;
         const all = renameAll(ledger, kind, editing.description, draft.description, ops);
         // Uma gravação só: ou todos mudam de nome, ou nenhum.
@@ -132,7 +140,7 @@ export function EntryEditor({ request }: { request: EditorRequest }) {
         if (e instanceof ValidationError) setServerErrors(e.errors);
         throw e;
       }
-    }, editing ? 'Alteração salva' : isExpense ? 'Despesa adicionada' : 'Entrada adicionada', ledger);
+    }, purchase ? 'Despesa registrada e item comprado' : editing ? 'Alteração salva' : isExpense ? 'Despesa adicionada' : 'Entrada adicionada', ledger);
     if (ok) closeEditor();
   };
 
