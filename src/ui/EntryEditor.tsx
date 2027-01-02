@@ -121,10 +121,9 @@ export function EntryEditor({ request }: { request: EditorRequest }) {
     setSubmitted(true);
     const final = resolve();
     if (Object.keys(final.errors).length) return;
-    // O outro pode ter registrado a mesma compra com este painel aberto.
-    const current = purchase && live.db.purchases.find((p) => p.id === purchase.id);
-    if (current && expenseExists(live.db, current)) {
-      notify('Esta compra já foi registrada como despesa.', 'error');
+    // O outro pode ter registrado a mesma compra com este painel aberto, e até apagado o item depois.
+    if (purchase && expenseExists(live.db, purchase)) {
+      notify('Esta compra já foi registrada como despesa em outro aparelho.', 'error');
       return closeEditor();
     }
     const ok = run(() => {

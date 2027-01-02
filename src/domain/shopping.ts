@@ -2,6 +2,7 @@ import { createEntry, type EntryDraft } from './commands';
 import type { ISODate, Month } from './dates';
 import { PURCHASE_LABEL } from './labels';
 import type { Ledger } from './ledger';
+import { expenseIdOf } from './linked';
 import { sumBy, type Cents } from './money';
 import { normalize } from './text';
 import type { Database, Op, Purchase, PurchaseCategory } from './types';
@@ -43,8 +44,8 @@ export function shoppingList(db: Database, month: Month): ShoppingList {
 }
 
 /** A despesa registrada a partir do item ainda está em Saídas. */
-export const expenseExists = (db: Database, item: Purchase): boolean => item.expenseId !== null &&
-  [...db.entries, ...db.series].some((d) => d.id === item.expenseId);
+export const expenseExists = (db: Database, item: Purchase): boolean =>
+  [...db.entries, ...db.series].some((d) => d.id === expenseIdOf(item.id));
 
 /** Só há o que perguntar quando existe valor e a compra ainda não virou despesa. */
 export const asksExpense = (db: Database, item: Purchase): boolean => !item.bought && item.amount !== null && !expenseExists(db, item);
@@ -57,9 +58,9 @@ export const markBought = (item: Purchase, bought: boolean, today: ISODate): Op[
 
 /**
  * Despesa e item comprado, na mesma gravação: ou os dois, ou nenhum. O id da despesa vem do item,
- * então os dois aparelhos escreveriam no mesmo registro, nunca em dois.
+ * então a transação reconhece a compra que o outro já registrou, seja qual for o tipo da despesa.
  */
 export function registerExpense(item: Purchase, draft: EntryDraft, ledger: Ledger, today: ISODate): Op[] {
-  const expenseId = `compra-${item.id}`;
+  const expenseId = expenseIdOf(item.id);
   return [...createEntry(draft, ledger, expenseId), set({ ...item, bought: true, boughtOn: today, expenseId })];
 }

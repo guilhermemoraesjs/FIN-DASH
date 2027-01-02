@@ -3,6 +3,7 @@ import type { ISODate } from '../domain/dates';
 import {
   applyWrites, keepMine, keepTheirs, lookupIn, mergeChange, pathOf, same, type Change, type Lookup, type Part, type Problem, type Write,
 } from '../domain/merge';
+import { twinOf } from '../domain/linked';
 import type { CollectionName, Database, Doc, Entry, PersonId } from '../domain/types';
 import type { Remote, RestoreMarker, Tx } from './remote';
 import { isArchivable } from '../domain/archive';
@@ -448,13 +449,15 @@ const reasonOf = (error: unknown, remote: Remote) =>
     : remote.isRefusal(error) ? 'O servidor recusou parte dos registros.'
       : 'A conexão falhou.';
 
-/** Lê os documentos da alteração e as repetições de que eles dependem. */
+/** Lê os documentos da alteração, as repetições de que eles dependem e onde mais a despesa de uma compra poderia estar. */
 async function readParts(tx: Tx, parts: Part[]): Promise<Lookup> {
   const wanted = new Map<string, { collection: CollectionName; id: string }>();
   for (const part of parts) {
     wanted.set(pathOf(part), part);
     const seriesId = part.collection === 'entries' ? (part.after as Entry | null)?.seriesId : null;
     if (seriesId) wanted.set(`series/${seriesId}`, { collection: 'series', id: seriesId });
+    const twin = twinOf(part);
+    if (twin) wanted.set(pathOf(twin), twin);
   }
   const docs = new Map(await Promise.all([...wanted].map(async ([path, w]) => [path, await tx.get(w.collection, w.id)] as const)));
   return (collection, id) => docs.get(`${collection}/${id}`) ?? null;

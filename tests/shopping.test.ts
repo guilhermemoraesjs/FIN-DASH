@@ -3,7 +3,7 @@ import { exportBackup, parseBackup } from '../src/domain/backup';
 import { deleteEntry, draftFrom, updateEntry } from '../src/domain/commands';
 import { invalidField } from '../src/domain/schema';
 import { asksExpense, expenseExists, markBought, PURCHASE_CATEGORIES, registerExpense, shoppingList } from '../src/domain/shopping';
-import { emptyDatabase, type Purchase } from '../src/domain/types';
+import { emptyDatabase, type Database, type Purchase } from '../src/domain/types';
 import { pair } from './fakes';
 import { expense, purchase, Sim, TODAY } from './helpers';
 
@@ -98,13 +98,97 @@ describe('dois aparelhos', () => {
     expect(tati.seen.problems).toEqual([]);
     expect(tati.seen.db.purchases).toEqual(gui.seen.db.purchases);
   });
-  it('ao mesmo tempo, com internet: uma despesa só', async () => {
+  const SINGLE = {}, PARCELS = { repeat: 'installments' }, MONTHLY = { repeat: 'recurring' };
+  const PAIRS: [string, object, object][] = [
+    ['simples e simples', SINGLE, SINGLE], ['parcelada e parcelada', PARCELS, PARCELS], ['recorrente e recorrente', MONTHLY, MONTHLY],
+    ['simples e parcelada', SINGLE, PARCELS], ['parcelada e simples', PARCELS, SINGLE], ['simples e recorrente', SINGLE, MONTHLY],
+    ['recorrente e simples', MONTHLY, SINGLE], ['parcelada e recorrente', PARCELS, MONTHLY], ['recorrente e parcelada', MONTHLY, PARCELS],
+  ];
+  const count = ({ db }: { db: Database }) => db.entries.length + db.series.length;
+  it.each(PAIRS)('ao mesmo tempo, com internet, %s: uma despesa só, e um dos dois é avisado', async (_name, first, second) => {
     const { server, gui, tati, settle } = await pair({ purchases: [priced()] });
-    gui.run(register({ person: 'gui' }));
-    tati.run(register({ person: 'tati' }));
+    gui.run(register({ person: 'gui', ...first }));
+    tati.run(register({ person: 'tati', ...second }));
     await settle();
-    expect(server.db.entries).toHaveLength(1);
-    expect(gui.seen.problems.length + tati.seen.problems.length).toBe(1);
+    expect(count(server)).toBe(1);
+    const problems = [...gui.seen.problems, ...tati.seen.problems];
+    expect(problems.map((c) => c.problem)).toMatchObject([{ kind: 'check', canForce: false }]);
+    // A recusada também some da tela de quem a enviou.
+    expect([count(gui.seen), count(tati.seen)]).toEqual([1, 1]);
+  });
+  it.each(PAIRS)('registrada e com o item apagado enquanto o outro estava sem internet, %s: a segunda nunca entra', async (_name, first, second) => {
+    const { server, gui, tati, settle } = await pair({ purchases: [priced()] });
+    tati.disconnect();
+    tati.run(register({ person: 'tati', ...second }));
+    gui.run(register({ person: 'gui', ...first }));
+    await gui.idle();
+    gui.run(() => [{ type: 'delete', collection: 'purchases', id: 'item' }]);
+    await gui.idle();
+    const saved = server.db;
+    await tati.connect();
+    await settle();
+    const [change] = tati.seen.problems;
+    expect(change.problem).toMatchObject({ kind: 'check', canForce: false });
+    expect(change.problem!.message).toMatch(/já foi registrada como despesa.*“Liquidificador”.*Gui.*item foi apagado/);
+    // Insistir não adianta; descartar resolve.
+    tati.store.resolve(change.id, 'mine');
+    await settle();
+    expect(server.db).toEqual(saved);
+    tati.store.resolve(tati.seen.problems[0].id, 'theirs');
+    await settle();
+    expect(tati.seen.problems).toEqual([]);
+    expect(server.db).toEqual(saved);
+  });
+  it('item apagado sem despesa: registrar continua possível, depois de confirmar', async () => {
+    const { server, gui, tati, settle } = await pair({ purchases: [priced()] });
+    tati.disconnect();
+    tati.run(register());
+    gui.run(() => [{ type: 'delete', collection: 'purchases', id: 'item' }]);
+    await gui.idle();
+    await tati.connect();
+    await settle();
+    expect(tati.seen.problems[0].problem).toMatchObject({ kind: 'deleted', canForce: true });
+    tati.store.resolve(tati.seen.problems[0].id, 'mine');
+    await settle();
+    expect(count(server)).toBe(1);
+  });
+  it('despesa que virou repetição depois de o item sair da lista ainda barra a segunda', async () => {
+    const { server, gui, tati, settle } = await pair({ purchases: [priced()] });
+    tati.disconnect();
+    tati.run(register());
+    gui.run(register());
+    await gui.idle();
+    gui.run(() => [{ type: 'delete', collection: 'purchases', id: 'item' }]);
+    gui.run((l) => updateEntry(l.expenses(M)[0], { ...draftFrom(l.expenses(M)[0]), repeat: 'recurring' }, 'one', l));
+    await gui.idle();
+    await tati.connect();
+    await settle();
+    expect([server.db.entries.length, server.db.series.length]).toEqual([0, 1]);
+    expect(tati.seen.problems[0].problem).toMatchObject({ canForce: false });
+  });
+  it('desfazer uma exclusão não traz de volta a despesa se o outro já registrou a compra', async () => {
+    const { server, gui, tati, settle } = await pair({ purchases: [priced()] });
+    gui.run(register());
+    await settle();
+    const removed = gui.run((l) => deleteEntry(l.expenses(M)[0], 'one', l));
+    await settle();
+    tati.run(register(PARCELS));
+    await settle();
+    gui.undo(removed);
+    await settle();
+    expect([server.db.entries.length, server.db.series.length]).toEqual([0, 1]);
+    expect(gui.seen.problems[0].problem).toMatchObject({ canForce: false });
+  });
+  it('mudar o tipo da despesa registrada e editá-la continuam funcionando', async () => {
+    const { server, gui, tati, settle } = await pair({ purchases: [priced()] });
+    gui.run(register());
+    await settle();
+    tati.run((l) => updateEntry(l.expenses(M)[0], { ...draftFrom(l.expenses(M)[0]), amount: 15000 }, 'one', l));
+    await settle();
+    gui.run((l) => updateEntry(l.expenses(M)[0], { ...draftFrom(l.expenses(M)[0]), repeat: 'installments' }, 'one', l));
+    await settle();
+    expect([server.db.entries.length, server.db.series.length]).toEqual([0, 1]);
+    expect([...gui.seen.problems, ...tati.seen.problems]).toEqual([]);
   });
   it('a resposta se perde depois de gravar: o reenvio não duplica nem incomoda', async () => {
     const { server, gui, settle } = await pair({ purchases: [priced()] });

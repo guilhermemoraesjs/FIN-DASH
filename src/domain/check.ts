@@ -1,19 +1,11 @@
 import type { ISODate } from './dates';
 import { Ledger } from './ledger';
-import { applyWrites, lookupIn, same, type Change, type Part, type Problem } from './merge';
+import { applyWrites, type Change, type Part, type Problem } from './merge';
 import { formatMoney, sumBy } from './money';
-import { expenseExists } from './shopping';
-import type { Contribution, Database, Doc, InvoicePayment, Purchase } from './types';
-
-/** O item de compra e a despesa dele estão sendo gravados juntos. */
-const registers = (change: Change): Part | undefined => change.parts.find((p) => {
-  const expenseId = p.collection === 'purchases' ? (p.after as Purchase | null)?.expenseId : null;
-  return expenseId && change.parts.some((e) => (e.collection === 'entries' || e.collection === 'series') && e.after?.id === expenseId);
-});
+import type { Contribution, Database, Doc, InvoicePayment } from './types';
 
 /** Alterações cujo acerto depende de outros registros, não só do próprio documento. */
-/** A compra em dobro é conferida sempre: não há como aceitar duas despesas. */
-export const needsCheck = (change: Change): boolean => Boolean(registers(change)) || !change.accepted && change.parts.some((p) =>
+export const needsCheck = (change: Change): boolean => !change.accepted && change.parts.some((p) =>
   p.collection === 'payments' || p.collection === 'contributions' || (p.after === null && p.collection === 'series'));
 
 const problem = (message: string, over: Partial<Problem> = {}): Problem =>
@@ -28,17 +20,6 @@ export function checkChange(change: Change, db: Database, today: ISODate): Probl
   // Reenvio de algo que já chegou não conta duas vezes.
   const after = new Ledger(applyWrites(db, change.parts.map((p) => ({ collection: p.collection, id: p.id, doc: p.after }))), today);
 
-
-  const purchase = registers(change);
-  if (purchase) {
-    const lookup = lookupIn(db);
-    const stored = lookup('purchases', purchase.id) as Purchase | null;
-    // Reenvio do que já chegou é a mesma despesa; qualquer outra contaria a compra duas vezes.
-    const resent = change.parts.every((p) => same(lookup(p.collection, p.id), p.after));
-    if (stored && !resent && expenseExists(db, stored)) {
-      return problem('Esta compra já foi registrada como despesa em outro aparelho. Para não contar duas vezes, a sua não será gravada.', { canForce: false });
-    }
-  }
   for (const part of change.parts) {
     if (part.collection === 'payments' && part.after) {
       const payment = part.after as InvoicePayment;

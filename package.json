@@ -13,6 +13,7 @@
     "test:rules": "firebase emulators:exec --only firestore --project demo-fin-dash \"vitest run tests/rules\"",
     "test:e2e": "node tests/e2e/fluxos.mjs && node tests/e2e/renda.mjs && node tests/e2e/hoje.mjs && node tests/e2e/uber.mjs && node tests/e2e/compras.mjs",
     "test:sync": "firebase emulators:exec --only firestore,auth --project demo-fin-dash \"node tests/e2e/sincronizacao.mjs\"",
+    "test:race": "firebase emulators:exec --only firestore,auth --project demo-fin-dash \"node tests/e2e/concorrencia.mjs\"",
     "test:family": "firebase emulators:exec --only firestore,auth --project demo-fin-dash \"node tests/e2e/familia.mjs\"",
     "test:restore": "firebase emulators:exec --only firestore,auth --project demo-fin-dash \"node tests/e2e/restauracao.mjs\"",
     "versao": "node --disable-warning=ExperimentalWarning scripts/versao.mjs",

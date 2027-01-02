@@ -2,6 +2,7 @@ import { isArchived } from './archive';
 import { invoiceMonthFor, openInvoiceMonth } from './cards';
 import { addMonths, dayOf, isDate, isMonth, monthOf, monthsBetween, type ISODate, type Month } from './dates';
 import { projectEntry, type Invoice, type Ledger } from './ledger';
+import { isLinkedId } from './linked';
 import { formatMoney, MAX_AMOUNT, splitCents, sumBy, type Cents } from './money';
 import { MAX_LITERS } from './schema';
 import { FUEL, isGuis, UBER } from './seed';
@@ -236,9 +237,8 @@ export function updateEntry(item: Occurrence, draft: EntryDraft, scope: Scope, l
 
   if (!series || item.index === null) {
     if (draft.repeat !== 'none') {
-      // O item de compra continua apontando para a despesa depois que ela vira repetição.
-      const linked = ledger.db.purchases.some((p) => p.expenseId === item.id);
-      return [removeEntry(item.id), ...createEntry(draft, ledger, linked ? item.id : undefined)];
+      // A despesa de uma compra guarda o id ao virar repetição, mesmo que o item já tenha saído da lista.
+      return [removeEntry(item.id), ...createEntry(draft, ledger, isLinkedId(item.id) ? item.id : undefined)];
     }
     return [setEntry(edited(item, draft, ledger))];
   }
